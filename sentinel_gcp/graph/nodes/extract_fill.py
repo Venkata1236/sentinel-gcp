@@ -128,7 +128,16 @@ def extract_fill(state: GraphState) -> GraphState:
 
     response = client.messages.create(
         model="claude-sonnet-4-5",
-        max_tokens=4096,
+        # Was 4096 — confirmed via real testing this is too tight for some
+        # protocols: a 137-page document (NEOD001-CL002) produced a
+        # response truncated mid-string ('"value": "A Phas' cut off),
+        # even though a denser-by-page-count 112-page document (ARCT-165)
+        # succeeded fine at the same limit. Extraction output size depends
+        # on the protocol's actual content (number of inclusion/exclusion
+        # criteria, study arms, field value lengths), not page count
+        # alone, so there's no reliable page-count-based threshold to key
+        # off — raising the ceiling is the practical fix.
+        max_tokens=8192,
         system=SHARED_DOCUMENT_SYSTEM_PROMPT,
         messages=[{
             "role": "user",
@@ -164,6 +173,18 @@ def extract_fill(state: GraphState) -> GraphState:
     )
 
     raw_text = response.content[0].text
+    if response.stop_reason == "max_tokens":
+        # Distinct from a markdown-fence or formatting parse failure —
+        # this specifically means the response was cut off mid-generation
+        # because it hit the token ceiling, not that the model produced
+        # malformed JSON. Worth its own log line so a future occurrence
+        # is immediately identifiable instead of requiring someone to
+        # notice the truncation pattern by eye in a raw text dump.
+        logger.warning(
+            f"extract_fill: response TRUNCATED at max_tokens ({response.usage.output_tokens} "
+            f"output tokens) — extraction is incomplete, not just malformed. Consider raising "
+            f"max_tokens further if this recurs."
+        )
     extracted_dict = parse_claude_json(raw_text, "extract_fill")
 
     state["extraction"] = extracted_dict
