@@ -26,11 +26,12 @@ if sys.platform == "win32":
 import logging
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
 from sentinel_gcp.persistence.checkpointer import get_checkpointer
 from sentinel_gcp.graph.builder import compile_graph
-from sentinel_gcp.api.routes import analyze, review, report
+from sentinel_gcp.api.routes import analyze, review, report, events
 from sentinel_gcp.config import settings
 
 logging.basicConfig(level=logging.INFO)
@@ -70,6 +71,19 @@ app = FastAPI(
 app.include_router(analyze.router, tags=["analyze"])
 app.include_router(review.router, tags=["review"])
 app.include_router(report.router, tags=["report"])
+app.include_router(events.router, tags=["events"])
+
+# LOCAL DEV ONLY: allow_origins=["*"] is fine for a locally-run server
+# with no public exposure, but this MUST be locked down to specific
+# origins before any real deployment — a wide-open CORS policy on a
+# publicly reachable server would let any website's JavaScript call
+# this API using the visiting user's browser session.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.get("/health")
