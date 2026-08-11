@@ -19,3 +19,5 @@ data/
 dev_checkpoints/
 
 review_payload.json
+
+frontend/node_modules/
