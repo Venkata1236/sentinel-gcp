@@ -11,6 +11,14 @@ Workflow status (PENDING/RUNNING/PAUSED/FAILED/COMPLETED) is tracked via
 RunStatusStore, independent of LangGraph's own checkpoint state — this
 is what lets GET /review/{run_id} answer reliably even if the background
 task died with an unhandled exception (see RunStatusStore's docstring).
+
+STREAMING: uses graph.astream(..., stream_mode="updates") instead of
+graph.ainvoke() so each node's completion can be published immediately
+to persistence/event_stream.py for GET /runs/{run_id}/events (SSE) to
+pick up — see graph/stage_summaries.py for what gets summarized per
+node. RunStatusStore remains the source of truth for status (unchanged);
+event streaming is additive, for live progress display, not a
+replacement for it.
 """
 import logging
 import shutil
@@ -20,8 +28,10 @@ from pathlib import Path
 from fastapi import APIRouter, UploadFile, File, Depends, HTTPException, BackgroundTasks
 
 from sentinel_gcp.graph.state import initial_state
+from sentinel_gcp.graph.stage_summaries import STAGE_META, summarize_node_output
 from sentinel_gcp.api.dependencies import get_graph
 from sentinel_gcp.persistence.run_status_store import RunStatusStore
+from sentinel_gcp.persistence.event_stream import publish_event
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -62,8 +72,34 @@ async def analyze_protocol(
     return {
         "run_id": run_id,
         "status": "PENDING",
-        "message": "Analysis started. Poll GET /review/{run_id} for status and findings.",
+        "message": "Analysis started. Poll GET /review/{run_id} for status and findings, "
+                   "or connect to GET /runs/{run_id}/events for live progress.",
     }
+
+
+async def _stream_graph(graph, state_or_none, config: dict, run_id: str):
+    """Shared streaming logic for both a fresh run (analyze.py) and a
+    resume after human review (review.py) — publishes a stage_completed
+    event as each node finishes, via graph.astream(stream_mode="updates").
+    Returns the final state snapshot (via aget_state, since astream in
+    "updates" mode yields only per-node deltas, not the merged final
+    state) so callers can determine final status the same way ainvoke's
+    return value used to be used for."""
+    async for chunk in graph.astream(state_or_none, config=config, stream_mode="updates"):
+        for node_name, node_update in chunk.items():
+            stage_num, label = STAGE_META.get(node_name, (None, node_name))
+            summary = summarize_node_output(node_name, node_update)
+            await publish_event(run_id, {
+                "type": "stage_completed",
+                "stage": stage_num,
+                "node": node_name,
+                "label": label,
+                "summary": summary,
+            })
+            logger.info(f"{node_name}: {summary}")
+
+    snapshot = await graph.aget_state(config)
+    return snapshot.values if snapshot else {}
 
 
 async def _run_graph_background(graph, state: dict, run_id: str):
@@ -79,17 +115,23 @@ async def _run_graph_background(graph, state: dict, run_id: str):
     _status_store.set_status(run_id, "RUNNING")
 
     try:
-        result = await graph.ainvoke(state, config=config)
-        final_status = result.get("status", "unknown")
+        final_state = await _stream_graph(graph, state, config, run_id)
+        final_status = final_state.get("status", "unknown")
 
         if final_status == "reviewing":
             _status_store.set_status(run_id, "PAUSED", detail="Awaiting human review decision")
+            await publish_event(run_id, {"type": "run_paused"})
         elif final_status == "complete":
             _status_store.set_status(run_id, "COMPLETED")
+            await publish_event(run_id, {"type": "run_completed"})
         elif final_status == "needs_human":
-            _status_store.set_status(run_id, "FAILED", detail="Extraction failed validation after retry — needs manual document review")
+            detail = "Extraction failed validation after retry — needs manual document review"
+            _status_store.set_status(run_id, "FAILED", detail=detail)
+            await publish_event(run_id, {"type": "run_failed", "detail": detail})
         else:
-            _status_store.set_status(run_id, "FAILED", detail=f"Graph ended in unexpected state: {final_status}")
+            detail = f"Graph ended in unexpected state: {final_status}"
+            _status_store.set_status(run_id, "FAILED", detail=detail)
+            await publish_event(run_id, {"type": "run_failed", "detail": detail})
 
         logger.info(f"_run_graph_background: {run_id} reached status={final_status}")
 
@@ -101,5 +143,7 @@ async def _run_graph_background(graph, state: dict, run_id: str):
         # server-log dig to find the real cause. repr(e) always includes
         # the exception type name and args, so the API response itself is
         # now diagnosable without needing terminal access to the server.
-        _status_store.set_status(run_id, "FAILED", detail=f"Unhandled exception: {type(e).__name__}: {e!r}")
+        detail = f"Unhandled exception: {type(e).__name__}: {e!r}"
+        _status_store.set_status(run_id, "FAILED", detail=detail)
+        await publish_event(run_id, {"type": "run_failed", "detail": detail})
         logger.exception(f"_run_graph_background: {run_id} failed with an unhandled exception")
