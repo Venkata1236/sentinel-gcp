@@ -25,7 +25,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from sentinel_gcp.api.dependencies import get_graph
+from sentinel_gcp.api.routes.analyze import _stream_graph
 from sentinel_gcp.persistence.run_status_store import RunStatusStore
+from sentinel_gcp.persistence.event_stream import publish_event
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -153,13 +155,16 @@ async def submit_review(run_id: str, submission: ReviewSubmission, graph=Depends
     await graph.aupdate_state(config, {"human_decisions": human_decisions})
 
     _status_store.set_status(run_id, "RUNNING", detail="Resumed after human review decision")
-    result = await graph.ainvoke(None, config=config)
+    final_state = await _stream_graph(graph, None, config, run_id)
 
-    final_status = result.get("status", "unknown")
+    final_status = final_state.get("status", "unknown")
     if final_status == "complete":
         _status_store.set_status(run_id, "COMPLETED")
+        await publish_event(run_id, {"type": "run_completed"})
     else:
-        _status_store.set_status(run_id, "FAILED", detail=f"Unexpected post-resume status: {final_status}")
+        detail = f"Unexpected post-resume status: {final_status}"
+        _status_store.set_status(run_id, "FAILED", detail=detail)
+        await publish_event(run_id, {"type": "run_failed", "detail": detail})
 
     logger.info(f"submit_review: {run_id} resumed and reached status={final_status}")
 
