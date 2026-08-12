@@ -71,20 +71,41 @@ def contradiction_check(state: GraphState) -> GraphState:
 
     context = _build_context(extraction)
 
-    response = client.messages.create(
-        model="claude-sonnet-4-5",
-        max_tokens=1024,
-        system=CONTRADICTION_SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": context}],
-    )
+    # Retry-on-refusal, matching compliance_check.py's pattern — this
+    # node previously accepted a single refusal and moved on with zero
+    # retries, unlike compliance_check's 3 attempts, for no principled
+    # reason. compliance_check's own logs show a retry CAN succeed on
+    # attempt 2 or 3, so a single-shot refusal here was leaving real
+    # recoverable cases on the table.
+    MAX_REFUSAL_RETRIES = 2
+    response = None
+    for attempt in range(1, MAX_REFUSAL_RETRIES + 2):
+        response = client.messages.create(
+            model="claude-sonnet-4-5",
+            max_tokens=1024,
+            system=CONTRADICTION_SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": context}],
+        )
+        if response.content:
+            if attempt > 1:
+                logger.info(f"contradiction_check: succeeded on attempt {attempt}")
+            break
+        logger.warning(f"contradiction_check: attempt {attempt} refused, stop_reason={response.stop_reason}")
 
-    if not response.content:
-        logger.warning(f"contradiction_check: Claude returned empty content, stop_reason={response.stop_reason}")
+    if not response or not response.content:
+        # Distinct from "checked and found nothing" — a refusal means
+        # this check never actually ran. Silently returning an empty
+        # findings list here would make a refused check look identical
+        # to a genuine clean result in the final report, which is
+        # actively misleading for something a compliance reviewer relies
+        # on. Recorded in analysis_warnings so generate_report.py can
+        # surface this instead of burying it.
+        logger.warning(f"contradiction_check: refusal persisted after {MAX_REFUSAL_RETRIES + 1} attempts")
         state["early_contradiction_findings"] = []
-        return state
-    if not response.content:
-        logger.warning(f"compliance_check: Claude returned empty content, stop_reason={response.stop_reason}")
-        state["agent_2_flags"] = []
+        state["analysis_warnings"] = state.get("analysis_warnings", []) + [
+            "contradiction_check: could not complete — Claude refused every attempt. "
+            "Early self-consistency check was skipped, not passed."
+        ]
         return state
     raw_text = response.content[0].text
     raw_findings = parse_claude_json(raw_text, "contradiction_check")
