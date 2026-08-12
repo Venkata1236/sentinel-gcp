@@ -23,3 +23,5 @@ review_payload.json
 frontend/node_modules/
 
 *.pdf
+
+run-*_compliance_report.pdf
