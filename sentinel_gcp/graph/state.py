@@ -97,6 +97,15 @@ class GraphState(TypedDict):
     # ── Overall run status, updated throughout ───────────────────
     status: GraphStatus
 
+    # Warnings about incomplete analysis (e.g. a check that had to be
+    # skipped because Claude refused every attempt) — distinct from
+    # extraction_errors, which are hard failures. A refusal here means
+    # "this check could not be completed," which must never look
+    # identical to "this check ran and found nothing." Nodes append to
+    # this (read-then-write) rather than overwrite, since more than one
+    # node may add to it across a run.
+    analysis_warnings: List[str]
+
 
 def initial_state(raw_pdf_path: str, run_id: str) -> GraphState:
     """Factory for a fresh GraphState at the start of a run —
@@ -120,4 +129,5 @@ def initial_state(raw_pdf_path: str, run_id: str) -> GraphState:
         human_decisions=[],
         final_report=None,
         status="extracting",
+        analysis_warnings=[],
     )
