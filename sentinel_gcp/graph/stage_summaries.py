@@ -49,17 +49,22 @@ def summarize_node_output(node_name: str, update: dict) -> str:
 
     if node_name == "extract_fill":
         ext = update.get("extraction")
-        # extraction is a RAW DICT here — extract_fill parses JSON directly
-        # into a dict; validate_schema (the NEXT node) is what converts it
-        # into a validated ProtocolExtraction object with attribute access.
-        # Confirmed via real testing: assuming ext.metadata.trial_identifier
-        # worked here crashed the whole run with AttributeError the first
-        # time this code path actually ran end-to-end.
+        # extraction is a RAW DICT during live streaming (extract_fill's
+        # own delta, before validate_schema runs) but a VALIDATED
+        # ProtocolExtraction OBJECT when reconstructing history from a
+        # full merged/checkpointed state (validate_schema has already
+        # overwritten it by then) — both cases need handling here, or
+        # history reconstruction silently loses the trial identifier.
         if isinstance(ext, dict):
             trial_id = (ext.get("metadata") or {}).get("trial_identifier", {})
             if isinstance(trial_id, dict):
                 trial_id = trial_id.get("value")
             return f"extracted — trial {trial_id}" if trial_id else "extraction attempted"
+        if ext is not None:
+            try:
+                return f"extracted — trial {ext.metadata.trial_identifier.value}"
+            except AttributeError:
+                pass
         return "extraction attempted"
 
     if node_name == "validate_schema":
@@ -114,3 +119,26 @@ def summarize_node_output(node_name: str, update: dict) -> str:
         return "report generated"
 
     return "completed"
+
+
+def build_stage_history(state: dict, up_to_stage: int = 14) -> dict:
+    """Reconstructs the same {stage_num: {label, summary}} shape the live
+    SSE stream produces per node — but from a full checkpointed state
+    snapshot instead of a per-node delta. Used by GET /review/{run_id}
+    and GET /report/{run_id} so a client that LOADS an existing run
+    (rather than watching it live from upload) can still populate a
+    complete pipeline ledger, instead of showing every stage as blank
+    just because no live stream_completed events were ever received for
+    it. summarize_node_output works unchanged against the full state,
+    since it's a superset of any single node's own delta — every key a
+    node's summary reads is still present (see extract_fill's branch
+    above for the one case that needed handling for both forms).
+    up_to_stage bounds how far to reconstruct: 12 for a PAUSED run
+    (record_feedback/generate_report haven't run yet), 14 for COMPLETED.
+    """
+    history = {}
+    for node_name, (stage_num, label) in STAGE_META.items():
+        if stage_num > up_to_stage:
+            continue
+        history[stage_num] = {"label": label, "summary": summarize_node_output(node_name, state)}
+    return history
