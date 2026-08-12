@@ -51,6 +51,10 @@ def generate_report(state: GraphState) -> GraphState:
         "jurisdiction": state["jurisdiction"],
         "sponsor": extraction.metadata.sponsor.value if extraction else None,
         "retry_count": state["retry_count"],
+        # Placed near the top, not buried at the end — a reviewer who
+        # only reads the first few fields should not be able to miss
+        # that a check was skipped due to refusal rather than passed.
+        "analysis_warnings": state.get("analysis_warnings", []),
         "rule_engine_summary": {
             "checks_run": len(rule_results),
             "checks_passed": len([r for r in rule_results if r.passed]),
