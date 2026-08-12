@@ -49,8 +49,17 @@ def summarize_node_output(node_name: str, update: dict) -> str:
 
     if node_name == "extract_fill":
         ext = update.get("extraction")
-        if ext:
-            return f"extracted — trial {ext.metadata.trial_identifier.value}"
+        # extraction is a RAW DICT here — extract_fill parses JSON directly
+        # into a dict; validate_schema (the NEXT node) is what converts it
+        # into a validated ProtocolExtraction object with attribute access.
+        # Confirmed via real testing: assuming ext.metadata.trial_identifier
+        # worked here crashed the whole run with AttributeError the first
+        # time this code path actually ran end-to-end.
+        if isinstance(ext, dict):
+            trial_id = (ext.get("metadata") or {}).get("trial_identifier", {})
+            if isinstance(trial_id, dict):
+                trial_id = trial_id.get("value")
+            return f"extracted — trial {trial_id}" if trial_id else "extraction attempted"
         return "extraction attempted"
 
     if node_name == "validate_schema":
