@@ -272,6 +272,19 @@ export default function SentinelGCP() {
   const submitReview = async () => {
     setSubmitting(true);
     setError(null);
+    // Connect BEFORE the fetch, not after. POST /review awaits the full
+    // resume (record_feedback + generate_report) synchronously before
+    // returning — both nodes publish their stage_completed events WHILE
+    // that request is in flight. Connecting only after the fetch
+    // resolved meant the subscriber didn't exist yet when those two
+    // specific events fired, and event_stream.py has no replay/buffer
+    // for late subscribers (in-memory pub/sub, by design). Confirmed via
+    // real testing: report data always loaded fine (fetched separately
+    // via fetchReport), but stages 13-14 stayed stuck on "pending" in
+    // the ledger forever, even on a genuinely completed run.
+    setRunStatus("RUNNING");
+    setPausedData(null);
+    connectStream(runId);
     const payload = {
       decisions: Object.entries(decisions).map(([flag_id, decision]) => ({ flag_id, decision, comment: comments[flag_id] || null })),
     };
@@ -285,9 +298,6 @@ export default function SentinelGCP() {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.detail ? JSON.stringify(body.detail) : `HTTP ${res.status}`);
       }
-      setRunStatus("RUNNING");
-      setPausedData(null);
-      connectStream(runId); // reconnect — human_review_gate/record_feedback/generate_report events still to come
     } catch (e) {
       setError(`Review submission failed: ${e.message}`);
     } finally {
