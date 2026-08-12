@@ -1,7 +1,13 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { Upload, FileText, CheckCircle2, XCircle, AlertTriangle, ChevronRight, Loader2 } from "lucide-react";
 
-const API_HOST = "http://localhost:8000";
+// Configurable at build time via VITE_API_HOST (see .env in frontend/,
+// not committed — Vite requires the VITE_ prefix to expose an env var to
+// client code). Falls back to localhost for local dev. Hardcoding this
+// would have broken the moment the frontend was deployed anywhere other
+// than the same machine as the backend — a deployed visitor's browser
+// would try to reach THEIR OWN localhost:8000, not your server.
+const API_HOST = import.meta.env.VITE_API_HOST || "http://localhost:8000";
 
 // Matches backend graph/stage_summaries.py STAGE_META exactly — keep in sync.
 const STAGES = [
