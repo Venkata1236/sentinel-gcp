@@ -302,7 +302,14 @@ export default function SentinelGCP() {
     setDecisions({}); setComments({}); setError(null);
   };
 
-  const allDecided = pausedData?.flags?.length > 0 && pausedData.flags.every((f) => decisions[f.flag_id]);
+  // Zero flags means there's nothing TO decide — that's vacuously
+  // "all decided," not a permanently blocked state. The previous
+  // `length > 0 && ...` made this button un-clickable forever on any
+  // clean run, since `0 > 0` is always false. Confirmed via real
+  // testing: a genuinely clean OEV-125 run reached this screen and the
+  // button never activated no matter what was clicked.
+  const flagCount = pausedData?.flags?.length ?? 0;
+  const allDecided = flagCount === 0 || pausedData.flags.every((f) => decisions[f.flag_id]);
 
   return (
     <div style={{ minHeight: "100vh", background: "#F7F8FA", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif", color: "#14213D" }}>
@@ -410,6 +417,14 @@ export default function SentinelGCP() {
               <p style={{ fontSize: 13, color: "#5B6472", margin: 0 }}>
                 {pausedData.flags?.length || 0} item{pausedData.flags?.length === 1 ? "" : "s"} awaiting your review.
               </p>
+            </div>
+            {/* Was missing entirely on this screen — a reviewer had no way
+                to see stages 1-11 completed before this pause point, since
+                PipelineLedger was only rendered during RUNNING/FAILED/
+                COMPLETED, not PAUSED. Confirmed via real testing: the
+                ledger visibly vanished the instant a run paused. */}
+            <div style={{ marginBottom: 28 }}>
+              <PipelineLedger stageEvents={stageEvents} status="PAUSED" />
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 14, marginBottom: 28 }}>
               {pausedData.flags?.map((flag) => (
