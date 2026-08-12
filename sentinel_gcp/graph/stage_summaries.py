@@ -67,6 +67,9 @@ def summarize_node_output(node_name: str, update: dict) -> str:
         return "PASSED" if not errs else f"FAILED — {len(errs)} error(s)"
 
     if node_name == "contradiction_check":
+        warnings = update.get("analysis_warnings")
+        if warnings:
+            return "COULD NOT COMPLETE — Claude refused every attempt"
         findings = update.get("early_contradiction_findings", [])
         return f"{len(findings)} inconsistenc{'y' if len(findings) == 1 else 'ies'} found"
 
@@ -83,6 +86,9 @@ def summarize_node_output(node_name: str, update: dict) -> str:
         return f"{len(chunks)} chunk(s) retrieved"
 
     if node_name == "compliance_check":
+        warnings = update.get("analysis_warnings")
+        if warnings:
+            return "COULD NOT COMPLETE — Claude refused every attempt"
         flags = update.get("agent_2_flags", [])
         findings = [f for f in flags if not f.insufficient_evidence]
         notes = [f for f in flags if f.insufficient_evidence]
