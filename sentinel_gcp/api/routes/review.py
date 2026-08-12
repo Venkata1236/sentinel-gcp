@@ -28,6 +28,7 @@ from sentinel_gcp.api.dependencies import get_graph
 from sentinel_gcp.api.routes.analyze import _stream_graph
 from sentinel_gcp.persistence.run_status_store import RunStatusStore
 from sentinel_gcp.persistence.event_stream import publish_event
+from sentinel_gcp.graph.stage_summaries import build_stage_history
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -106,6 +107,11 @@ async def get_review(run_id: str, graph=Depends(get_graph)):
             c.model_dump() if hasattr(c, "model_dump") else c
             for c in state.get("early_contradiction_findings", []) + state.get("deep_contradiction_findings", [])
         ],
+        # Lets a client that LOADS this run (rather than watching it
+        # live) still populate a full pipeline ledger — see
+        # build_stage_history's docstring. Bounded to 12: record_feedback
+        # and generate_report haven't run yet at this point.
+        "stage_history": build_stage_history(state, up_to_stage=12),
     }
 
 
