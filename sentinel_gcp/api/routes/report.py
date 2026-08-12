@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from sentinel_gcp.api.dependencies import get_graph
 from sentinel_gcp.persistence.run_status_store import RunStatusStore
+from sentinel_gcp.graph.stage_summaries import build_stage_history
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -55,4 +56,8 @@ async def get_report(run_id: str, graph=Depends(get_graph)):
         )
 
     logger.info(f"get_report: served final report for {run_id}")
-    return final_report
+    # Same reconstruction as GET /review — lets a client that LOADS an
+    # already-completed run still show the full pipeline ledger, not
+    # just the report fields. All 14 stages, since everything has run
+    # by the time a report exists.
+    return {**final_report, "stage_history": build_stage_history(snapshot.values, up_to_stage=14)}
