@@ -195,12 +195,16 @@ export default function SentinelGCP() {
 
   const fetchPaused = useCallback(async (id) => {
     const res = await fetch(`${API_HOST}/review/${id}`);
-    setPausedData(await res.json());
+    const data = await res.json();
+    setPausedData(data);
+    if (data.stage_history) setStageEvents((prev) => ({ ...prev, ...data.stage_history }));
   }, []);
 
   const fetchReport = useCallback(async (id) => {
     const res = await fetch(`${API_HOST}/report/${id}`);
-    setReport(await res.json());
+    const data = await res.json();
+    setReport(data);
+    if (data.stage_history) setStageEvents((prev) => ({ ...prev, ...data.stage_history }));
   }, []);
 
   // No existing way to get the browser to look at a run that was
@@ -218,13 +222,23 @@ export default function SentinelGCP() {
     try {
       const pausedRes = await fetch(`${API_HOST}/review/${id}`);
       if (pausedRes.ok) {
-        setPausedData(await pausedRes.json());
+        const data = await pausedRes.json();
+        setPausedData(data);
+        // This was the actual gap — pausedData alone doesn't touch
+        // stageEvents, which is the ONLY thing the ledger reads from.
+        // Confirmed via real testing: loading an existing paused run
+        // showed every stage as blank even though 12 had genuinely
+        // completed, because stageEvents normally only fills from LIVE
+        // SSE events, and there were none to receive for a cold load.
+        if (data.stage_history) setStageEvents(data.stage_history);
         setRunStatus("PAUSED");
         return;
       }
       const reportRes = await fetch(`${API_HOST}/report/${id}`);
       if (reportRes.ok) {
-        setReport(await reportRes.json());
+        const data = await reportRes.json();
+        setReport(data);
+        if (data.stage_history) setStageEvents(data.stage_history);
         setRunStatus("COMPLETED");
         return;
       }
