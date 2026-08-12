@@ -223,16 +223,17 @@ export default function SentinelGCP() {
       const pausedRes = await fetch(`${API_HOST}/review/${id}`);
       if (pausedRes.ok) {
         const data = await pausedRes.json();
-        setPausedData(data);
-        // This was the actual gap — pausedData alone doesn't touch
-        // stageEvents, which is the ONLY thing the ledger reads from.
-        // Confirmed via real testing: loading an existing paused run
-        // showed every stage as blank even though 12 had genuinely
-        // completed, because stageEvents normally only fills from LIVE
-        // SSE events, and there were none to receive for a cold load.
-        if (data.stage_history) setStageEvents(data.stage_history);
-        setRunStatus("PAUSED");
-        return;
+        // GET /review returns 200 OK even when the run is already
+        // COMPLETED (just with an empty flags list and a pointer to
+        // GET /report) — checking res.ok alone would have wrongly
+        // treated a completed run as paused and never reached the
+        // report fetch below. Must check the actual status field.
+        if (data.status === "PAUSED") {
+          setPausedData(data);
+          if (data.stage_history) setStageEvents(data.stage_history);
+          setRunStatus("PAUSED");
+          return;
+        }
       }
       const reportRes = await fetch(`${API_HOST}/report/${id}`);
       if (reportRes.ok) {
@@ -320,19 +321,17 @@ export default function SentinelGCP() {
   const submitReview = async () => {
     setSubmitting(true);
     setError(null);
-    // Connect BEFORE the fetch, not after. POST /review awaits the full
-    // resume (record_feedback + generate_report) synchronously before
-    // returning — both nodes publish their stage_completed events WHILE
-    // that request is in flight. Connecting only after the fetch
-    // resolved meant the subscriber didn't exist yet when those two
-    // specific events fired, and event_stream.py has no replay/buffer
-    // for late subscribers (in-memory pub/sub, by design). Confirmed via
-    // real testing: report data always loaded fine (fetched separately
-    // via fetchReport), but stages 13-14 stayed stuck on "pending" in
-    // the ledger forever, even on a genuinely completed run.
-    setRunStatus("RUNNING");
-    setPausedData(null);
-    connectStream(runId);
+    // Dropped the SSE-reconnect approach entirely — even connecting
+    // BEFORE the fetch (last turn's attempt) still raced against a real
+    // network handshake: opening an EventSource doesn't guarantee the
+    // server has registered that listener before record_feedback and
+    // generate_report (both sub-second, no LLM calls) fire their events.
+    // Confirmed via real testing: still lost events with that fix in
+    // place. POST /review already blocks synchronously until the run is
+    // fully COMPLETED before it returns — so there's no need to race
+    // anything. Just fetch the report directly once the POST resolves,
+    // using build_stage_history's checkpoint reconstruction (reliable,
+    // not timing-dependent) instead of live events for this transition.
     const payload = {
       decisions: Object.entries(decisions).map(([flag_id, decision]) => ({ flag_id, decision, comment: comments[flag_id] || null })),
     };
@@ -346,6 +345,9 @@ export default function SentinelGCP() {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.detail ? JSON.stringify(body.detail) : `HTTP ${res.status}`);
       }
+      setPausedData(null);
+      await fetchReport(runId);
+      setRunStatus("COMPLETED");
     } catch (e) {
       setError(`Review submission failed: ${e.message}`);
     } finally {
