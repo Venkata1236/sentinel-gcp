@@ -189,6 +189,7 @@ export default function SentinelGCP() {
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState(null);
+  const [resumeExistingId, setResumeExistingId] = useState("");
   const fileInputRef = useRef(null);
   const esRef = useRef(null);
 
@@ -201,6 +202,39 @@ export default function SentinelGCP() {
     const res = await fetch(`${API_HOST}/report/${id}`);
     setReport(await res.json());
   }, []);
+
+  // No existing way to get the browser to look at a run that was
+  // started earlier (a previous upload, a run left paused) — the only
+  // path into a run was a fresh /analyze POST, forcing a full re-upload
+  // and re-processing (real API cost) just to check on or resume
+  // something that might already be sitting there for free. Tries
+  // paused first (cheapest, most common case), then completed, then
+  // falls back to assuming it's still actively running.
+  const loadExistingRun = async () => {
+    const id = resumeExistingId.trim();
+    if (!id) return;
+    setError(null);
+    setRunId(id);
+    try {
+      const pausedRes = await fetch(`${API_HOST}/review/${id}`);
+      if (pausedRes.ok) {
+        setPausedData(await pausedRes.json());
+        setRunStatus("PAUSED");
+        return;
+      }
+      const reportRes = await fetch(`${API_HOST}/report/${id}`);
+      if (reportRes.ok) {
+        setReport(await reportRes.json());
+        setRunStatus("COMPLETED");
+        return;
+      }
+      setRunStatus("RUNNING");
+      connectStream(id);
+    } catch (e) {
+      setError(`Could not load run ${id}: ${e.message}`);
+      setRunId(null);
+    }
+  };
 
   const connectStream = useCallback((id) => {
     if (esRef.current) esRef.current.close();
@@ -387,6 +421,28 @@ export default function SentinelGCP() {
               {uploading && <Loader2 size={15} style={{ animation: "sentinel-spin 1s linear infinite" }} />}
               {uploading ? "Uploading..." : "Run analysis"}
             </button>
+
+            <div style={{ marginTop: 32, paddingTop: 24, borderTop: "1px solid #E3E7EC" }}>
+              <p style={{ fontSize: 12.5, color: "#9AA1AC", marginBottom: 10 }}>
+                Already have a run in progress, paused, or completed? Load it directly — no re-upload, no reprocessing.
+              </p>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  type="text"
+                  value={resumeExistingId}
+                  onChange={(e) => setResumeExistingId(e.target.value)}
+                  placeholder="run-xxxxxxxxxxxx"
+                  style={{ flex: 1, padding: "9px 12px", borderRadius: 6, border: "1px solid #D8DCE2", fontSize: 13, fontFamily: "monospace" }}
+                />
+                <button
+                  onClick={loadExistingRun}
+                  disabled={!resumeExistingId.trim()}
+                  style={{ padding: "9px 16px", borderRadius: 6, border: "1px solid #D8DCE2", background: "#fff", color: "#14213D", fontSize: 13, fontWeight: 600, cursor: resumeExistingId.trim() ? "pointer" : "not-allowed" }}
+                >
+                  Load
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
