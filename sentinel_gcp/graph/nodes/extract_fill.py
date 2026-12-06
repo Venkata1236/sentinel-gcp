@@ -41,6 +41,8 @@ import logging
 
 from anthropic import Anthropic
 
+from sentinel_gcp.llm import create_message, response_text, has_text
+
 from sentinel_gcp.graph.state import GraphState
 from sentinel_gcp.config import settings
 from sentinel_gcp.utils.json_parsing import parse_claude_json
@@ -126,8 +128,8 @@ def extract_fill(state: GraphState) -> GraphState:
     document_text_block = _build_document_text_block(doc_structure)
     instructions_block = _build_instructions_block(label_map)
 
-    response = client.messages.create(
-        model="claude-sonnet-4-5",
+    response = create_message(
+        client=client,
         # Was 4096 — confirmed via real testing this is too tight for some
         # protocols: a 137-page document (NEOD001-CL002) produced a
         # response truncated mid-string ('"value": "A Phas' cut off),
@@ -172,7 +174,7 @@ def extract_fill(state: GraphState) -> GraphState:
         }],
     )
 
-    raw_text = response.content[0].text
+    raw_text = response_text(response)
     if response.stop_reason == "max_tokens":
         # Distinct from a markdown-fence or formatting parse failure —
         # this specifically means the response was cut off mid-generation
