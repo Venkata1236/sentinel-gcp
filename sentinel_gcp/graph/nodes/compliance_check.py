@@ -202,7 +202,10 @@ def compliance_check(state: GraphState) -> GraphState:
     for attempt in range(1, MAX_REFUSAL_RETRIES + 2):
         response = create_message(
             client=client,
-            max_tokens=8192,  # was 4096; billed only if used — headroom against truncated JSON
+            thinking=settings.ANTHROPIC_THINKING_COMPLIANCE or None,
+            # was 4096, then 8192; 16000 leaves room for adaptive thinking
+            # PLUS the JSON answer. Billed only for tokens actually used.
+            max_tokens=16000,
             system=system_prompt,
             messages=[{"role": "user", "content": context}],
         )
@@ -277,6 +280,10 @@ def compliance_check(state: GraphState) -> GraphState:
             flags.append(flag)
 
     state["agent_2_flags"] = flags
+    if not flags:
+        # Keep the model's own words when it reports nothing, so an empty
+        # result can be audited instead of taken on trust.
+        logger.info(f"compliance_check: empty result — raw reply: {raw_text[:600]!r}")
     logger.info(
         f"compliance_check: {len(flags)} total item(s) "
         f"({sum(1 for f in flags if not f.insufficient_evidence)} finding(s), "
