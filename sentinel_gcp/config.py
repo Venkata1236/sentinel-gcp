@@ -15,6 +15,26 @@ load_dotenv(encoding="utf-8-sig")  # utf-8-sig strips a BOM if present, behaves
 
 class Settings:
     ANTHROPIC_API_KEY: str = os.environ.get("ANTHROPIC_API_KEY", "")
+    # One place to change the model. claude-sonnet-4-5 was retired by
+    # Anthropic on 2026-11-30 — every request naming it now fails, which
+    # silently took the whole pipeline down. See sentinel_gcp/llm.py for
+    # the thinking / response-shape changes that came with the upgrade.
+    ANTHROPIC_MODEL: str = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+    # Sonnet 5.5 thinks by default. "between_tools" turns off up-front
+    # thinking, matching how the pipeline behaved on Sonnet 4.5 (and its
+    # token cost). Set to "adaptive" to let the model think, or to an
+    # empty string to omit the field entirely (needed for older models).
+    ANTHROPIC_THINKING: str = os.environ.get("ANTHROPIC_THINKING", "between_tools")
+    # Optional: "low" | "medium" | "high". Empty = API default.
+    ANTHROPIC_EFFORT: str = os.environ.get("ANTHROPIC_EFFORT", "")
+    # Comma-separated browser origins allowed to call the API directly.
+    # In the nginx deployment the UI and API share one origin, so this
+    # only matters for local dev (Vite on :5173) or a split deployment.
+    CORS_ALLOW_ORIGINS: list[str] = [
+        o.strip() for o in os.environ.get(
+            "CORS_ALLOW_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+        ).split(",") if o.strip()
+    ]
     PINECONE_API_KEY: str = os.environ.get("PINECONE_API_KEY", "")
     PINECONE_INDEX_NAME: str = os.environ.get("PINECONE_INDEX_NAME", "sentinel-gcp-regulations")
     VECTOR_STORE_BACKEND: str = os.environ.get("VECTOR_STORE_BACKEND", "faiss")
