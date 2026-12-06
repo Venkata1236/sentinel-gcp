@@ -308,3 +308,28 @@ button, input { font: inherit; color: inherit; }
 /* Paused phase: waiting on a person, not working — a still dot, no spinner */
 .phase__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--teal); }
 .band__note { display: block; margin-bottom: 4px; }
+
+/* ---------- Requirements checklist ---------- */
+.band__warn { color: var(--red); font-weight: 600; }
+.checklist__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.checklist__head .link { font-size: 13.5px; }
+.checklist__body { display: none; }
+.checklist--open .checklist__body { display: block; }
+.reqs { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; font-size: 13.5px; }
+.reqs th { text-align: left; font-size: 12.5px; color: var(--muted); font-weight: 600; padding: 10px 14px; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.reqs td { padding: 10px 14px; border-top: 1px solid var(--line-2); vertical-align: top; }
+.reqs tr:first-child td { border-top: 0; }
+.reqs__req { display: block; color: var(--ink); }
+.reqs__why { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.reqs__src { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.verdict-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; background: var(--line-2); color: var(--ink-2); }
+.verdict-tag--satisfied { background: var(--green-wash); color: var(--green); }
+.verdict-tag--gap { background: var(--red-wash); color: var(--red); }
+.verdict-tag--unclear { box-shadow: inset 0 0 0 1.5px var(--amber); background: transparent; color: var(--amber); }
+.verdict-tag--rejected_by_verification, .verdict-tag--missing { background: var(--surface-2); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+@media (max-width: 680px) { .reqs__src { white-space: normal; } }
+@media print {
+  .checklist__body { display: block !important; }
+  .checklist__head .link { display: none; }
+  .reqs tr { break-inside: avoid; }
+}
