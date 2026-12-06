@@ -37,6 +37,14 @@ STAGE_META = {
 }
 
 
+def _own_warnings(node_name: str, update: dict) -> list[str]:
+    """Warnings written BY this node. Nodes return the full state, so
+    update["analysis_warnings"] also carries earlier nodes' warnings —
+    checking it wholesale made one node's failure mark every later node
+    as "could not complete". Nodes prefix their warnings with their name."""
+    return [w for w in update.get("analysis_warnings", []) or [] if w.startswith(f"{node_name}:")]
+
+
 def summarize_node_output(node_name: str, update: dict) -> str:
     if node_name == "parse_pdf":
         ds = update.get("document_structure")
@@ -72,9 +80,9 @@ def summarize_node_output(node_name: str, update: dict) -> str:
         return "PASSED" if not errs else f"FAILED — {len(errs)} error(s)"
 
     if node_name == "contradiction_check":
-        warnings = update.get("analysis_warnings")
-        if warnings:
-            return "COULD NOT COMPLETE — Claude refused every attempt"
+        own = _own_warnings(node_name, update)
+        if own:
+            return "COULD NOT COMPLETE — " + own[-1].split("could not complete — ", 1)[-1].split(".")[0]
         findings = update.get("early_contradiction_findings", [])
         return f"{len(findings)} inconsistenc{'y' if len(findings) == 1 else 'ies'} found"
 
@@ -91,9 +99,13 @@ def summarize_node_output(node_name: str, update: dict) -> str:
         return f"{len(chunks)} chunk(s) retrieved"
 
     if node_name == "compliance_check":
-        warnings = update.get("analysis_warnings")
-        if warnings:
-            return "COULD NOT COMPLETE — Claude refused every attempt"
+        own = _own_warnings(node_name, update)
+        if own:
+            return "COULD NOT COMPLETE — " + own[-1].split("could not complete — ", 1)[-1].split(".")[0]
+        cov = update.get("compliance_coverage")
+        if cov and cov.get("requirements_checked"):
+            return (f"{cov['requirements_checked']} requirement(s) checked: {cov.get('satisfied', 0)} satisfied, "
+                    f"{cov.get('gap', 0)} gap, {cov.get('unclear', 0)} to verify, {cov.get('not_applicable', 0)} n/a")
         flags = update.get("agent_2_flags", [])
         findings = [f for f in flags if not f.insufficient_evidence]
         notes = [f for f in flags if f.insufficient_evidence]
@@ -105,6 +117,9 @@ def summarize_node_output(node_name: str, update: dict) -> str:
         return f"{len(flags)} passed, {len(dropped)} dropped"
 
     if node_name == "deep_contradiction_check":
+        own = _own_warnings(node_name, update)
+        if own:
+            return "COULD NOT COMPLETE — " + own[-1].split("could not complete — ", 1)[-1].split(".")[0]
         findings = update.get("deep_contradiction_findings", [])
         return f"{len(findings)} unresolved contradiction(s)"
 

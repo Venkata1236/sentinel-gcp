@@ -25,6 +25,8 @@ from dataclasses import dataclass
 
 from anthropic import Anthropic
 
+from sentinel_gcp.llm import create_message, response_text
+
 from sentinel_gcp.schema.compliance import ComplianceFlag
 from sentinel_gcp.schema.extraction import ProtocolExtraction
 from sentinel_gcp.config import settings
@@ -77,8 +79,8 @@ def evaluate_applicability(
     conclusion = f"{flag.issue} (citing: {flag.regulation_reference or 'unspecified'})"
     protocol_summary = protocol_extraction.model_dump_json(indent=2)
 
-    response = client.messages.create(
-        model="claude-sonnet-4-5",
+    response = create_message(
+        client=client,
         max_tokens=300,
         system=APPLICABILITY_JUDGE_PROMPT,
         messages=[{
@@ -87,7 +89,7 @@ def evaluate_applicability(
         }],
     )
 
-    raw_text = response.content[0].text
+    raw_text = response_text(response)  # thinking blocks may precede the answer on Sonnet 5.5
     result = parse_claude_json(raw_text, "evaluate_applicability")
     if result is None:
         logger.warning(

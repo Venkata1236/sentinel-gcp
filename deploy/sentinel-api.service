@@ -1,0 +1,28 @@
+# /etc/systemd/system/sentinel-api.service
+#
+# Assumes the repo is cloned to /home/ubuntu/sentinel-gcp with a venv at
+# /home/ubuntu/sentinel-gcp/venv and a filled-in .env in the repo root.
+
+[Unit]
+Description=Sentinel-GCP API (uvicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/sentinel-gcp
+EnvironmentFile=/home/ubuntu/sentinel-gcp/.env
+
+# PATH must INCLUDE the system dirs, not just the venv — setting only the
+# venv bin hides /usr/bin/tesseract from the service (ARCHITECTURE.md §9).
+Environment="PATH=/home/ubuntu/sentinel-gcp/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+# 127.0.0.1 only: nginx is the public entry point. ONE worker on purpose —
+# progress events and run status are in-process (see Dockerfile note).
+ExecStart=/home/ubuntu/sentinel-gcp/venv/bin/uvicorn sentinel_gcp.api.main:app --host 127.0.0.1 --port 8000 --workers 1
+
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

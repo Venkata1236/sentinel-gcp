@@ -73,16 +73,16 @@ app.include_router(review.router, tags=["review"])
 app.include_router(report.router, tags=["report"])
 app.include_router(events.router, tags=["events"])
 
-# LOCAL DEV ONLY: allow_origins=["*"] is fine for a locally-run server
-# with no public exposure, but this MUST be locked down to specific
-# origins before any real deployment — a wide-open CORS policy on a
-# publicly reachable server would let any website's JavaScript call
-# this API using the visiting user's browser session.
+# Locked down (was allow_origins=["*"]). Origins come from the
+# CORS_ALLOW_ORIGINS env var — see config.py. In the nginx deployment
+# (deploy/nginx.conf) the UI and API are served from ONE origin, so the
+# browser never makes a cross-origin call at all; this list only needs
+# entries for local dev (Vite on :5173) or a split UI/API deployment.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.CORS_ALLOW_ORIGINS,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 
@@ -91,4 +91,8 @@ def health_check():
     """Basic liveness check — does NOT verify Postgres/Pinecone
     connectivity, just confirms the process is up. A real production
     deployment would want a deeper readiness check too, not built yet."""
-    return {"status": "ok", "graph_initialized": compiled_graph_holder["graph"] is not None}
+    return {
+        "status": "ok",
+        "graph_initialized": compiled_graph_holder["graph"] is not None,
+        "model": settings.ANTHROPIC_MODEL,
+    }

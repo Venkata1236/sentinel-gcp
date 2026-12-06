@@ -1,9 +1,9 @@
-﻿# Orchestration
+# Orchestration
 langgraph>=0.2.0
 langgraph-checkpoint-postgres>=2.0.0
 
 # LLM
-anthropic>=0.40.0
+anthropic>=2.17.0   # 2.x verified against claude-sonnet-5-5 (thinking param, 2026-10-21 API version)
 
 # Document parsing
 docling>=2.0.0
@@ -26,6 +26,7 @@ python-multipart>=0.0.9  # required for FastAPI's UploadFile/File(...) in api/ro
 
 # Persistence
 psycopg[binary]>=3.2.0
+psycopg-pool>=3.2   # connection pool for the LangGraph checkpointer (see persistence/checkpointer.py)
 sqlalchemy>=2.0.0
 
 # Observability

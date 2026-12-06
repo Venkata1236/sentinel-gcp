@@ -61,6 +61,7 @@ def generate_report(state: GraphState) -> GraphState:
             "flags_raised": len(rule_flags_only),
             "passed_rule_ids": [r.rule_id for r in rule_results if r.passed],
         },
+        "compliance_coverage": state.get("compliance_coverage"),
         "agent_2_summary": {
             "flags_raised": len(agent_2_flags),
             "dropped_by_evidence_filter": len(evidence_filter_dropped),

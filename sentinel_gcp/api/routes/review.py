@@ -107,6 +107,7 @@ async def get_review(run_id: str, graph=Depends(get_graph)):
             c.model_dump() if hasattr(c, "model_dump") else c
             for c in state.get("early_contradiction_findings", []) + state.get("deep_contradiction_findings", [])
         ],
+        "compliance_coverage": state.get("compliance_coverage"),
         # Lets a client that LOADS this run (rather than watching it
         # live) still populate a full pipeline ledger — see
         # build_stage_history's docstring. Bounded to 12: record_feedback

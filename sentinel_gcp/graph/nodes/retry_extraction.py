@@ -18,6 +18,8 @@ import logging
 
 from anthropic import Anthropic
 
+from sentinel_gcp.llm import create_message, response_text, has_text
+
 from sentinel_gcp.graph.state import GraphState
 from sentinel_gcp.config import settings
 from sentinel_gcp.utils.json_parsing import parse_claude_json
@@ -59,14 +61,14 @@ def retry_extraction(state: GraphState) -> GraphState:
 
     context = _build_retry_context(doc_structure, label_map, errors)
 
-    response = client.messages.create(
-        model="claude-sonnet-4-5",
+    response = create_message(
+        client=client,
         max_tokens=8192,  # was 4096 — see extract_fill.py for why this was raised
         system=RETRY_SYSTEM_PROMPT,
         messages=[{"role": "user", "content": context}],
     )
 
-    raw_text = response.content[0].text
+    raw_text = response_text(response)
     if response.stop_reason == "max_tokens":
         logger.warning(
             f"retry_extraction: response TRUNCATED at max_tokens ({response.usage.output_tokens} "

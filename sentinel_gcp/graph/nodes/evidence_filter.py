@@ -107,4 +107,23 @@ def evidence_filter(state: GraphState) -> GraphState:
 
     state["agent_2_flags"] = kept
     state["evidence_filter_dropped"] = dropped
+    _sync_coverage(state, flags, dropped)
     return state
+
+
+def _sync_coverage(state: GraphState, flags, dropped: list[dict]) -> None:
+    """Keeps compliance_check's requirement counts truthful: a gap the
+    verifiers rejected is no longer counted as a gap — it is counted as
+    'rejected by verification', visibly, rather than silently vanishing."""
+    cov = state.get("compliance_coverage")
+    if not cov or not dropped:
+        return
+    dropped_ids = {d["flag_id"] for d in dropped}
+    dropped_chunks = {f.retrieved_chunk_id for f in flags if f.flag_id in dropped_ids}
+    rejected = 0
+    for a in cov.get("assessments", []):
+        if a.get("chunk_id") in dropped_chunks and a.get("verdict") == "gap":
+            a["verdict"] = "rejected_by_verification"
+            rejected += 1
+    cov["gap"] = max(0, cov.get("gap", 0) - rejected)
+    cov["rejected_by_verification"] = cov.get("rejected_by_verification", 0) + rejected

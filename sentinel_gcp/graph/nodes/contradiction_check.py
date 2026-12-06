@@ -19,6 +19,8 @@ import logging
 
 from anthropic import Anthropic
 
+from sentinel_gcp.llm import create_message, response_text, has_text
+
 from sentinel_gcp.schema.compliance import ContradictionFinding
 from sentinel_gcp.graph.state import GraphState
 from sentinel_gcp.config import settings
@@ -80,19 +82,19 @@ def contradiction_check(state: GraphState) -> GraphState:
     MAX_REFUSAL_RETRIES = 2
     response = None
     for attempt in range(1, MAX_REFUSAL_RETRIES + 2):
-        response = client.messages.create(
-            model="claude-sonnet-4-5",
+        response = create_message(
+            client=client,
             max_tokens=1024,
             system=CONTRADICTION_SYSTEM_PROMPT,
             messages=[{"role": "user", "content": context}],
         )
-        if response.content:
+        if has_text(response):
             if attempt > 1:
                 logger.info(f"contradiction_check: succeeded on attempt {attempt}")
             break
         logger.warning(f"contradiction_check: attempt {attempt} refused, stop_reason={response.stop_reason}")
 
-    if not response or not response.content:
+    if not has_text(response):
         # Distinct from "checked and found nothing" — a refusal means
         # this check never actually ran. Silently returning an empty
         # findings list here would make a refused check look identical
@@ -107,10 +109,17 @@ def contradiction_check(state: GraphState) -> GraphState:
             "Early self-consistency check was skipped, not passed."
         ]
         return state
-    raw_text = response.content[0].text
+    raw_text = response_text(response)
     raw_findings = parse_claude_json(raw_text, "contradiction_check")
-    if raw_findings is None:
-        raw_findings = []
+    if not isinstance(raw_findings, list):
+        # Previously `raw_findings = []` — an unreadable reply looked like
+        # "0 inconsistencies found". Recorded as an incomplete check instead.
+        state["early_contradiction_findings"] = []
+        state["analysis_warnings"] = state.get("analysis_warnings", []) + [
+            "contradiction_check: could not complete — the response was not readable JSON. "
+            "Early self-consistency check was skipped, not passed."
+        ]
+        return state
 
     findings = [
         ContradictionFinding(

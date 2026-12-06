@@ -27,5 +27,21 @@ def parse_claude_json(raw_text: str, node_name: str) -> dict | list | None:
     try:
         return json.loads(text)
     except json.JSONDecodeError:
-        logger.warning(f"{node_name}: model did not return valid JSON, got: {text[:300]}")
-        return None
+        pass
+
+    # Fallback: the model added a sentence before/after the JSON (seen with
+    # newer models even when told "return ONLY JSON"). Take the outermost
+    # {...} or [...] span and try that. Still returns None — never guesses —
+    # if that span isn't valid JSON either.
+    for open_ch, close_ch in (("{", "}"), ("[", "]")):
+        start, end = text.find(open_ch), text.rfind(close_ch)
+        if start != -1 and end > start:
+            try:
+                parsed = json.loads(text[start : end + 1])
+                logger.info(f"{node_name}: recovered JSON from surrounding prose")
+                return parsed
+            except json.JSONDecodeError:
+                continue
+
+    logger.warning(f"{node_name}: model did not return valid JSON, got: {text[:300]}")
+    return None

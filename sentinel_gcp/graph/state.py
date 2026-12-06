@@ -106,6 +106,12 @@ class GraphState(TypedDict):
     # node may add to it across a run.
     analysis_warnings: List[str]
 
+    # Requirement-by-requirement verdicts from compliance_check: counts of
+    # satisfied / gap / unclear / not_applicable / not_assessed plus the
+    # per-passage list. None until compliance_check has run. Older saved
+    # runs don't have this key — readers must use state.get().
+    compliance_coverage: Optional[dict]
+
 
 def initial_state(raw_pdf_path: str, run_id: str) -> GraphState:
     """Factory for a fresh GraphState at the start of a run —
@@ -130,4 +136,5 @@ def initial_state(raw_pdf_path: str, run_id: str) -> GraphState:
         final_report=None,
         status="extracting",
         analysis_warnings=[],
+        compliance_coverage=None,
     )

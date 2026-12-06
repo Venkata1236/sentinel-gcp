@@ -133,21 +133,81 @@ def _extract_paragraph_texts_from_xml(root) -> list[tuple[str, str]]:
 # ─────────────────────────────────────────────────────────────────
 
 def chunk_pdf_regulation(pdf_path: Path, citation: str, jurisdiction: str) -> list[RegulationChunk]:
-    """Reuses parse_pdf.py's Docling-based parsing — same tool already
-    built and tested for trial protocols, different input."""
-    from sentinel_gcp.graph.nodes.parse_pdf import _parse_with_docling
+    """Chunks a text-native regulation PDF (ICH E6(R3)) by its numbered
+    sections.
 
+    REPLACED the Docling path — confirmed via real testing (2026-12-06):
+    the live index held only 5 ICH E6(R3) chunks, all table-of-contents /
+    cover-page text ("3.11.1 Quality assurance 3.11.2 Audit ..."), scoring
+    0.09–0.16 against every query. The guideline's body never reached
+    Pinecone, so every FDA- or unknown-jurisdiction trial was checked
+    against a table of contents. Regulation PDFs are text-native and
+    rigidly numbered, so plain PyMuPDF text plus the numbering is both
+    simpler and far more faithful than layout analysis. On the real Step 5
+    PDF this yields 157 chunks (body pages 6–71, Annex C included), zero
+    table-of-contents leakage.
+    """
     logger.info(f"Chunking PDF {pdf_path.name} (jurisdiction={jurisdiction})")
-    structure = _parse_with_docling(pdf_path)
-
-    paragraphs = [
-        (s.section_id or f"para-{i}", s.text)
-        for i, s in enumerate(structure.sections)
-        if s.text.strip()
-    ]
+    paragraphs = _extract_numbered_sections_from_pdf(pdf_path)
     chunks = _group_paragraphs_into_chunks(paragraphs, citation, jurisdiction)
-    logger.info(f"  -> {len(chunks)} chunk(s) from {pdf_path.name}")
+    logger.info(f"  -> {len(paragraphs)} section(s), {len(chunks)} chunk(s) from {pdf_path.name}")
     return chunks
+
+
+# A heading is either a bare number on its own line ("10.", "3.13.2", "A.1",
+# "II.") or a number followed by a title that starts with a capital letter
+# or "(" — the capital-letter rule stops wrapped cross-references such as
+# "1.2.3 and 1.4.9), the investigator ..." being mistaken for headings.
+_PDF_NUM_ONLY = re.compile(r"^((?:\d+\.)*\d+\.?|[A-C](?:\.\d+)+\.?|[IVX]+\.)$")
+_PDF_NUM_TITLE = re.compile(r"^((?:\d+\.)+\d+|[A-C](?:\.\d+)+)\s+([A-Z(].{0,120})$")
+_PDF_PAGE_NUMBER = re.compile(r"^Page \d+\s*/\s*\d+$", re.IGNORECASE)
+_PDF_TOC_LEADER = re.compile(r"\.{6,}")
+
+
+def _extract_numbered_sections_from_pdf(pdf_path: Path) -> list[tuple[str, str]]:
+    import pymupdf
+
+    with pymupdf.open(pdf_path) as doc:
+        pages = [page.get_text() for page in doc]
+
+    # Body starts after the last table-of-contents page (pages full of
+    # dot leaders); cover/history pages come before the TOC.
+    toc_pages = [i for i, text in enumerate(pages) if len(_PDF_TOC_LEADER.findall(text)) >= 3]
+    body = pages[(max(toc_pages) + 1) if toc_pages else 0:]
+
+    # Running headers/footers = short lines repeated on most body pages.
+    line_counts: dict[str, int] = {}
+    for text in body:
+        for line in {l.strip() for l in text.splitlines() if l.strip()}:
+            line_counts[line] = line_counts.get(line, 0) + 1
+    running = {l for l, n in line_counts.items() if len(body) >= 4 and n >= 0.4 * len(body) and len(l) < 150}
+
+    sections: list[tuple[str, str]] = []
+    ref: str | None = None
+    buf: list[str] = []
+
+    def flush():
+        if ref and buf:
+            text = re.sub(r"\s+", " ", " ".join(buf)).strip()
+            text = re.sub(r"(\w)- (\w)", r"\1\2", text)  # re-join words hyphenated across lines
+            if len(text) > 40:
+                sections.append((ref, text))
+
+    for text in body:
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line or line in running or _PDF_PAGE_NUMBER.match(line):
+                continue
+            m = _PDF_NUM_ONLY.match(line) or _PDF_NUM_TITLE.match(line)
+            if m:
+                flush()
+                ref, buf = m.group(1).rstrip("."), [line]
+            else:
+                if ref is None:
+                    ref = "preamble"
+                buf.append(line)
+    flush()
+    return sections
 
 
 # ─────────────────────────────────────────────────────────────────

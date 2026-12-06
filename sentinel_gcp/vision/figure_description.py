@@ -31,6 +31,8 @@ from pathlib import Path
 import fitz  # PyMuPDF, for cropping the figure region from the source PDF
 from anthropic import Anthropic
 
+from sentinel_gcp.llm import create_message, response_text, has_text
+
 from sentinel_gcp.config import settings
 
 logger = logging.getLogger(__name__)
@@ -68,8 +70,8 @@ def describe_figure(pdf_path: Path, page_number: int, bbox: list[float] | None) 
     image_b64 = base64.standard_b64encode(image_bytes).decode("utf-8")
 
     try:
-        response = client.messages.create(
-            model="claude-sonnet-4-5",
+        response = create_message(
+            client=client,
             max_tokens=300,
             messages=[{
                 "role": "user",
@@ -90,11 +92,11 @@ def describe_figure(pdf_path: Path, page_number: int, bbox: list[float] | None) 
         logger.warning(f"describe_figure: Claude API call failed for page {page_number}", exc_info=True)
         return None
 
-    if not response.content:
+    if not has_text(response):
         logger.warning(f"describe_figure: empty response for page {page_number}, stop_reason={response.stop_reason}")
         return None
 
-    return response.content[0].text.strip()
+    return response_text(response).strip()
 
 
 def _crop_region_as_png(pdf_path: Path, page_number: int, bbox: list[float] | None) -> bytes:
