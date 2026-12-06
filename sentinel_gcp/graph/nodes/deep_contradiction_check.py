@@ -41,6 +41,8 @@ import re
 
 from anthropic import Anthropic
 
+from sentinel_gcp.llm import create_message, response_text, has_text
+
 from sentinel_gcp.schema.compliance import ContradictionFinding
 from sentinel_gcp.graph.state import GraphState
 from sentinel_gcp.graph.nodes.extract_fill import (
@@ -170,8 +172,8 @@ def deep_contradiction_check(state: GraphState) -> GraphState:
     document_text_block = _build_document_text_block(doc_structure)
     findings_block = _build_findings_block(rule_results, agent_2_flags)
 
-    response = client.messages.create(
-        model="claude-sonnet-4-5",
+    response = create_message(
+        client=client,
         max_tokens=2048,
         system=SHARED_DOCUMENT_SYSTEM_PROMPT,
         messages=[{
@@ -202,11 +204,11 @@ def deep_contradiction_check(state: GraphState) -> GraphState:
         }],
     )
 
-    if not response.content:
+    if not has_text(response):
         logger.warning(f"deep_contradiction_check: Claude returned empty content, stop_reason={response.stop_reason}")
         state["deep_contradiction_findings"] = []
         return state
-    raw_text = response.content[0].text
+    raw_text = response_text(response)
     raw_findings = parse_claude_json(raw_text, "deep_contradiction_check")
     if raw_findings is None:
         raw_findings = []
