@@ -48,7 +48,7 @@ class PineconeStore(VectorStore):
         )
 
         results = self._index.search(
-            namespace="default",
+            namespace=settings.PINECONE_NAMESPACE,
             inputs={"text": query_text},
             top_k=top_k,
             filter=pinecone_filter,
@@ -73,7 +73,7 @@ class PineconeStore(VectorStore):
             for hit in hits
         ]
         logger.info(
-            f"PineconeStore: query returned {len(chunks)} chunk(s), "
+            f"PineconeStore: query returned {len(chunks)} chunk(s) from namespace '{settings.PINECONE_NAMESPACE}', "
             f"jurisdiction_filter={jurisdiction_filter}, allowed={allowed_jurisdictions}"
         )
         return chunks
