@@ -28,10 +28,38 @@ import logging
 from contextlib import asynccontextmanager
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
 
 from sentinel_gcp.config import settings
 
 logger = logging.getLogger(__name__)
+
+# CONNECTION POOL, NOT ONE LONG-LIVED CONNECTION — confirmed via real
+# testing: AsyncPostgresSaver.from_conn_string() opens a SINGLE connection
+# at server start and reuses it forever. Supabase's pooler closes idle
+# connections, so after a long parse (or while a reviewer reads findings)
+# that one connection was dead and POST /review failed with
+# "OperationalError: server closed the connection unexpectedly" — every
+# DB call then failed until the server was restarted.
+#
+# The pool fixes this by (1) health-checking each connection before
+# handing it out (`check=`) and transparently replacing dead ones,
+# (2) retiring idle connections before the server side drops them
+# (`max_idle`), and (3) TCP keepalives so half-open connections are
+# detected. The connection kwargs (autocommit, prepare_threshold=0,
+# dict_row) are exactly what from_conn_string() used — prepare_threshold=0
+# also matters for Supabase's transaction-mode pooler, which can't hold
+# server-side prepared statements.
+_CONNECTION_KWARGS = {
+    "autocommit": True,
+    "prepare_threshold": 0,
+    "row_factory": dict_row,
+    "keepalives": 1,
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+}
 
 
 @asynccontextmanager
@@ -51,7 +79,20 @@ async def get_checkpointer():
             "a real Postgres connection string in .env. See .env.example."
         )
 
-    async with AsyncPostgresSaver.from_conn_string(settings.DATABASE_URL) as checkpointer:
+    pool = AsyncConnectionPool(
+        conninfo=settings.DATABASE_URL,
+        min_size=1,
+        max_size=5,
+        max_idle=120,          # seconds — retire idle connections before Supabase drops them
+        kwargs=_CONNECTION_KWARGS,
+        check=AsyncConnectionPool.check_connection,  # test before every checkout; replace if dead
+        open=False,
+    )
+    await pool.open(wait=True, timeout=30)
+    try:
+        checkpointer = AsyncPostgresSaver(conn=pool)
         await checkpointer.setup()
-        logger.info("Postgres checkpointer initialized (async)")
+        logger.info("Postgres checkpointer initialized (async, pooled with health checks)")
         yield checkpointer
+    finally:
+        await pool.close()
