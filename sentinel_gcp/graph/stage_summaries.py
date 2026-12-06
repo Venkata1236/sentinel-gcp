@@ -102,6 +102,10 @@ def summarize_node_output(node_name: str, update: dict) -> str:
         own = _own_warnings(node_name, update)
         if own:
             return "COULD NOT COMPLETE — " + own[-1].split("could not complete — ", 1)[-1].split(".")[0]
+        cov = update.get("compliance_coverage")
+        if cov and cov.get("requirements_checked"):
+            return (f"{cov['requirements_checked']} requirement(s) checked: {cov.get('satisfied', 0)} satisfied, "
+                    f"{cov.get('gap', 0)} gap, {cov.get('unclear', 0)} to verify, {cov.get('not_applicable', 0)} n/a")
         flags = update.get("agent_2_flags", [])
         findings = [f for f in flags if not f.insufficient_evidence]
         notes = [f for f in flags if f.insufficient_evidence]
