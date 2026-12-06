@@ -1,0 +1,199 @@
+{
+ "_note": "REPLAY FIXTURE. The compliance finding, citation, scores and reviewer decision are the real recorded output of run-78dbf23e05b2 (OEV-125, eval/ground_truth/feedback_log.jsonl). Rule results, jurisdiction, sponsor and phase match eval/ground_truth/oev125.json. Per-stage summary wording is reconstructed (page/chunk counts were not logged). Replace with a real export via the app's 'Export run' button.",
+ "review": {
+  "run_id": "run-78dbf23e05b2",
+  "status": "PAUSED",
+  "trial_identifier": "OEV-125",
+  "jurisdiction": "EMA",
+  "flags": [
+   {
+    "flag_id": "AGENT2-8a69f34e",
+    "source": "agent_2",
+    "issue": "Potentially incomplete sponsor-to-regulatory-authority SAE reporting timeline specification",
+    "evidence": "The extracted protocol specifies that 'all SAEs must be reported by the Investigator to SCRO Pharmacovigilance, the Monitor and SBH within 24 hours of knowledge of the event.' This describes Investigator-to-Sponsor reporting (24-hour timeline), which aligns with EU 536/2014 requirements. However, the extraction schema did not capture explicit specification of sponsor-to-regulatory-authority timelines (7 days for fatal/life-threatening SUSARs, 15 days for non-fatal/non-life-threatening SUSARs) as mandated by EU Regulation 536/2014. Since this field is within the 'sae_reporting_timeline' schema element and may be present elsewhere in the full protocol but not captured by the extraction, a human reviewer should verify the full document contains both obligations with correct timelines for both reporting relationships.",
+    "supporting_quote": "in the case of fatal or life-threatening suspected unexpected serious adverse reactions, as soon as possible and in any event not later than seven days after the sponsor became aware of the reaction; in the case of non-fatal or non-life-threatening suspected unexpected serious adverse reactions, not later than 15 days after the sponsor became aware of the reaction",
+    "regulation_reference": "Regulation (EU) No 536/2014, Article 42(2) - Reporting of suspected unexpected serious adverse reactions by the sponsor to the Agency",
+    "retrieved_chunk_id": "chunk-ff736bc846b910fb",
+    "impact": "If sponsor-to-authority reporting timelines are genuinely absent from the full protocol, this could represent a gap in the pharmacovigilance plan, potentially delaying critical safety notifications to regulatory authorities beyond required deadlines.",
+    "recommendation": "Review full source document Section 9.5.6 and related pharmacovigilance sections to confirm sponsor obligations to report SUSARs to competent authorities within: 7 days for fatal/life-threatening events, 15 days for non-fatal/non-life-threatening events, and 7 days for events that change from non-fatal to fatal/life-threatening, as required by EU 536/2014. If absent, protocol should be amended to explicitly document these sponsor obligations.",
+    "severity": "low",
+    "grounded": null,
+    "applicable": null,
+    "extraction_confidence": 1.0,
+    "retrieval_score": 0.3831263482570648,
+    "llm_certainty": 0.65,
+    "final_confidence": null,
+    "insufficient_evidence": true
+   }
+  ],
+  "contradictions": [],
+  "stage_history": {
+   "1": {
+    "label": "Parse PDF",
+    "summary": "parsed"
+   },
+   "2": {
+    "label": "Discovery",
+    "summary": "label discovery complete"
+   },
+   "3": {
+    "label": "Structured Extraction",
+    "summary": "extracted — trial OEV-125"
+   },
+   "4": {
+    "label": "Schema Validation",
+    "summary": "PASSED"
+   },
+   "5": {
+    "label": "Contradiction Check (early)",
+    "summary": "0 inconsistencies found"
+   },
+   "6": {
+    "label": "Jurisdiction",
+    "summary": "jurisdiction: EMA"
+   },
+   "7": {
+    "label": "Rule Engine",
+    "summary": "7/7 rule(s) passed"
+   },
+   "8": {
+    "label": "Regulatory Retrieval",
+    "summary": "EMA + ICH scoped retrieval complete"
+   },
+   "9": {
+    "label": "Compliance Analysis",
+    "summary": "0 finding(s), 1 note(s)"
+   },
+   "10": {
+    "label": "Evidence Verification",
+    "summary": "1 passed, 0 dropped"
+   },
+   "11": {
+    "label": "Deep Contradiction Check",
+    "summary": "0 unresolved contradiction(s)"
+   },
+   "12": {
+    "label": "Human Review",
+    "summary": "paused — awaiting human review"
+   }
+  }
+ },
+ "report": {
+  "run_id": "run-78dbf23e05b2",
+  "generated_at": "2026-08-08T13:14:48.547238+00:00",
+  "trial_identifier": "OEV-125",
+  "phase": "Phase 2",
+  "jurisdiction": "EMA",
+  "sponsor": "Scandinavian Biopharma Holding AB",
+  "retry_count": 0,
+  "analysis_warnings": [],
+  "rule_engine_summary": {
+   "checks_run": 7,
+   "checks_passed": 7,
+   "flags_raised": 0,
+   "passed_rule_ids": [
+    "RULE-001",
+    "RULE-002",
+    "RULE-003",
+    "RULE-004",
+    "RULE-005",
+    "RULE-006",
+    "RULE-007"
+   ]
+  },
+  "agent_2_summary": {
+   "flags_raised": 1,
+   "dropped_by_evidence_filter": 0
+  },
+  "contradiction_summary": {
+   "early_check_findings": 0,
+   "deep_check_findings": 0
+  },
+  "flags": [
+   {
+    "flag_id": "AGENT2-8a69f34e",
+    "source": "agent_2",
+    "issue": "Potentially incomplete sponsor-to-regulatory-authority SAE reporting timeline specification",
+    "evidence": "The extracted protocol specifies that 'all SAEs must be reported by the Investigator to SCRO Pharmacovigilance, the Monitor and SBH within 24 hours of knowledge of the event.' This describes Investigator-to-Sponsor reporting (24-hour timeline), which aligns with EU 536/2014 requirements. However, the extraction schema did not capture explicit specification of sponsor-to-regulatory-authority timelines (7 days for fatal/life-threatening SUSARs, 15 days for non-fatal/non-life-threatening SUSARs) as mandated by EU Regulation 536/2014. Since this field is within the 'sae_reporting_timeline' schema element and may be present elsewhere in the full protocol but not captured by the extraction, a human reviewer should verify the full document contains both obligations with correct timelines for both reporting relationships.",
+    "supporting_quote": "in the case of fatal or life-threatening suspected unexpected serious adverse reactions, as soon as possible and in any event not later than seven days after the sponsor became aware of the reaction; in the case of non-fatal or non-life-threatening suspected unexpected serious adverse reactions, not later than 15 days after the sponsor became aware of the reaction",
+    "regulation_reference": "Regulation (EU) No 536/2014, Article 42(2) - Reporting of suspected unexpected serious adverse reactions by the sponsor to the Agency",
+    "retrieved_chunk_id": "chunk-ff736bc846b910fb",
+    "impact": "If sponsor-to-authority reporting timelines are genuinely absent from the full protocol, this could represent a gap in the pharmacovigilance plan, potentially delaying critical safety notifications to regulatory authorities beyond required deadlines.",
+    "recommendation": "Review full source document Section 9.5.6 and related pharmacovigilance sections to confirm sponsor obligations to report SUSARs to competent authorities within: 7 days for fatal/life-threatening events, 15 days for non-fatal/non-life-threatening events, and 7 days for events that change from non-fatal to fatal/life-threatening, as required by EU 536/2014. If absent, protocol should be amended to explicitly document these sponsor obligations.",
+    "severity": "low",
+    "grounded": null,
+    "applicable": null,
+    "extraction_confidence": 1.0,
+    "retrieval_score": 0.3831263482570648,
+    "llm_certainty": 0.65,
+    "final_confidence": 0.6749,
+    "insufficient_evidence": true,
+    "human_decision": "approve"
+   }
+  ],
+  "evidence_filter_dropped": [],
+  "contradictions": [],
+  "stage_history": {
+   "1": {
+    "label": "Parse PDF",
+    "summary": "parsed"
+   },
+   "2": {
+    "label": "Discovery",
+    "summary": "label discovery complete"
+   },
+   "3": {
+    "label": "Structured Extraction",
+    "summary": "extracted — trial OEV-125"
+   },
+   "4": {
+    "label": "Schema Validation",
+    "summary": "PASSED"
+   },
+   "5": {
+    "label": "Contradiction Check (early)",
+    "summary": "0 inconsistencies found"
+   },
+   "6": {
+    "label": "Jurisdiction",
+    "summary": "jurisdiction: EMA"
+   },
+   "7": {
+    "label": "Rule Engine",
+    "summary": "7/7 rule(s) passed"
+   },
+   "8": {
+    "label": "Regulatory Retrieval",
+    "summary": "EMA + ICH scoped retrieval complete"
+   },
+   "9": {
+    "label": "Compliance Analysis",
+    "summary": "0 finding(s), 1 note(s)"
+   },
+   "10": {
+    "label": "Evidence Verification",
+    "summary": "1 passed, 0 dropped"
+   },
+   "11": {
+    "label": "Deep Contradiction Check",
+    "summary": "0 unresolved contradiction(s)"
+   },
+   "12": {
+    "label": "Human Review",
+    "summary": "paused — awaiting human review"
+   },
+   "13": {
+    "label": "Record Feedback",
+    "summary": "1 decision(s) recorded"
+   },
+   "14": {
+    "label": "Report Generation",
+    "summary": "report generated"
+   }
+  }
+ },
+ "meta": {
+  "source": "recorded",
+  "label": "Recorded run · OEV-125 (Scandinavian Biopharma, Phase 2, EMA)"
+ }
+}
