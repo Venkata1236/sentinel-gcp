@@ -28,6 +28,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
@@ -51,6 +52,33 @@ logger = logging.getLogger(__name__)
 # dict_row) are exactly what from_conn_string() used — prepare_threshold=0
 # also matters for Supabase's transaction-mode pooler, which can't hold
 # server-side prepared statements.
+# EXPLICIT ALLOWLIST of our own types that live in checkpointed state.
+# LangGraph currently loads any type with a warning ("Deserializing
+# unregistered type ... will be blocked in a future version"); listing them
+# here makes saved runs keep loading after that change, and blocks anything
+# else. Deliberately a superset: every class in the three schema modules,
+# nested ones included. Add new state types here — and run
+# scripts/check_saved_state.py against a real run after any change.
+_STATE_TYPES = [
+    ("sentinel_gcp.schema.compliance", "ComplianceFlag"),
+    ("sentinel_gcp.schema.compliance", "RuleResult"),
+    ("sentinel_gcp.schema.compliance", "ContradictionFinding"),
+    ("sentinel_gcp.schema.extraction", "FieldWithProvenance"),
+    ("sentinel_gcp.schema.extraction", "StudyArm"),
+    ("sentinel_gcp.schema.extraction", "TrialMetadata"),
+    ("sentinel_gcp.schema.extraction", "ProtocolExtraction"),
+    ("sentinel_gcp.schema.document_structure", "Section"),
+    ("sentinel_gcp.schema.document_structure", "TableRegion"),
+    ("sentinel_gcp.schema.document_structure", "FigureRegion"),
+    ("sentinel_gcp.schema.document_structure", "ParsingCoverage"),
+    ("sentinel_gcp.schema.document_structure", "DocumentStructure"),
+]
+
+
+def make_serializer() -> JsonPlusSerializer:
+    return JsonPlusSerializer(allowed_msgpack_modules=_STATE_TYPES)
+
+
 _CONNECTION_KWARGS = {
     "autocommit": True,
     "prepare_threshold": 0,
@@ -90,7 +118,7 @@ async def get_checkpointer():
     )
     await pool.open(wait=True, timeout=30)
     try:
-        checkpointer = AsyncPostgresSaver(conn=pool)
+        checkpointer = AsyncPostgresSaver(conn=pool, serde=make_serializer())
         await checkpointer.setup()
         logger.info("Postgres checkpointer initialized (async, pooled with health checks)")
         yield checkpointer
