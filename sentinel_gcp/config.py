@@ -25,6 +25,12 @@ class Settings:
     # token cost). Set to "adaptive" to let the model think, or to an
     # empty string to omit the field entirely (needed for older models).
     ANTHROPIC_THINKING: str = os.environ.get("ANTHROPIC_THINKING", "between_tools")
+    # Thinking mode for compliance_check only — the one node making a real
+    # regulatory judgment call. Empty = use ANTHROPIC_THINKING. "adaptive"
+    # lets the model reason before answering (thinking tokens are billed as
+    # output; typically a few cents per run). Try it with
+    # scripts/rerun_compliance.py before setting it here.
+    ANTHROPIC_THINKING_COMPLIANCE: str = os.environ.get("ANTHROPIC_THINKING_COMPLIANCE", "")
     # Optional: "low" | "medium" | "high". Empty = API default.
     ANTHROPIC_EFFORT: str = os.environ.get("ANTHROPIC_EFFORT", "")
     # Comma-separated browser origins allowed to call the API directly.
