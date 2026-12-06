@@ -26,6 +26,7 @@ python-multipart>=0.0.9  # required for FastAPI's UploadFile/File(...) in api/ro
 
 # Persistence
 psycopg[binary]>=3.2.0
+psycopg-pool>=3.2   # connection pool for the LangGraph checkpointer (see persistence/checkpointer.py)
 sqlalchemy>=2.0.0
 
 # Observability
