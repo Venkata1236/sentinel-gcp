@@ -17,7 +17,11 @@ def _resp(text, stop_reason="end_turn"):
 def _state():
     return {
         "extraction": object(),  # only needs to be non-None for these paths
-        "retrieved_chunks": [{"chunk_id": "chunk-1", "text": "Regulation text.", "score": 0.5}],
+        "retrieved_chunks": [
+            {"chunk_id": "c1", "topic": "eligibility", "regulation_source": "Regulation (EU) No 536/2014", "text": "Protocol shall describe permitted treatments.", "score": 0.5},
+            {"chunk_id": "c2", "topic": "sae_reporting", "regulation_source": "Regulation (EU) No 536/2014", "text": "SUSARs reported within 7 days.", "score": 0.4},
+            {"chunk_id": "c3", "topic": "endpoints", "regulation_source": "ICH E6(R3) GCP", "text": "Definitions of terms.", "score": 0.3},
+        ],
         "jurisdiction": "EMA",
         "analysis_warnings": [],
     }
@@ -50,16 +54,16 @@ def test_refusal_is_recorded(monkeypatch):
     assert "refused every attempt" in state["analysis_warnings"][-1]
 
 
-def test_genuinely_empty_result_is_still_clean(monkeypatch):
+def test_reply_without_assessments_list_is_a_warning(monkeypatch):
+    # The old open-ended format is no longer an acceptable "clean" answer.
     state = _run_with(monkeypatch, _resp('{"compliance_findings": [], "insufficient_evidence_notes": []}'))
     assert state["agent_2_flags"] == []
-    assert state["analysis_warnings"] == []
-    assert stage_summaries.summarize_node_output("compliance_check", state) == "0 finding(s), 0 note(s)"
+    assert state["analysis_warnings"][-1].startswith("compliance_check: could not complete")
 
 
 def test_other_nodes_warning_does_not_mark_compliance_failed():
     update = {"analysis_warnings": ["contradiction_check: could not complete — refused."], "agent_2_flags": []}
-    assert stage_summaries.summarize_node_output("compliance_check", update) == "0 finding(s), 0 note(s)"
+    assert not stage_summaries.summarize_node_output("compliance_check", update).startswith("COULD NOT COMPLETE")
     assert stage_summaries.summarize_node_output("contradiction_check", update).startswith("COULD NOT COMPLETE")
 
 
