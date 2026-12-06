@@ -17,6 +17,8 @@ import uuid
 
 from anthropic import Anthropic
 
+from sentinel_gcp.llm import create_message, response_text, has_text
+
 from sentinel_gcp.schema.compliance import ComplianceFlag
 from sentinel_gcp.graph.state import GraphState
 from sentinel_gcp.utils.json_parsing import parse_claude_json
@@ -198,24 +200,24 @@ def compliance_check(state: GraphState) -> GraphState:
 
     response = None
     for attempt in range(1, MAX_REFUSAL_RETRIES + 2):
-        response = client.messages.create(
-            model="claude-sonnet-4-5",
+        response = create_message(
+            client=client,
             max_tokens=4096,
             system=system_prompt,
             messages=[{"role": "user", "content": context}],
         )
-        if response.content:
+        if has_text(response):
             if attempt > 1:
                 logger.info(f"compliance_check: succeeded on attempt {attempt}")
             break
         logger.warning(f"compliance_check: attempt {attempt} refused, stop_reason={response.stop_reason}")
 
-    if not response or not response.content:
+    if not has_text(response):
         logger.warning(f"compliance_check: refusal persisted after {MAX_REFUSAL_RETRIES + 1} attempts")
         state["agent_2_flags"] = []
         return state
 
-    raw_text = response.content[0].text
+    raw_text = response_text(response)
     parsed = parse_claude_json(raw_text, "compliance_check")
     if parsed is None:
         parsed = {}
