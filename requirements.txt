@@ -1,9 +1,9 @@
-﻿# Orchestration
+# Orchestration
 langgraph>=0.2.0
 langgraph-checkpoint-postgres>=2.0.0
 
 # LLM
-anthropic>=0.40.0
+anthropic>=2.17.0   # 2.x verified against claude-sonnet-5-5 (thinking param, 2026-10-21 API version)
 
 # Document parsing
 docling>=2.0.0
