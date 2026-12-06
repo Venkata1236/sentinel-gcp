@@ -1,199 +1,461 @@
 {
- "_note": "REPLAY FIXTURE. The compliance finding, citation, scores and reviewer decision are the real recorded output of run-78dbf23e05b2 (OEV-125, eval/ground_truth/feedback_log.jsonl). Rule results, jurisdiction, sponsor and phase match eval/ground_truth/oev125.json. Per-stage summary wording is reconstructed (page/chunk counts were not logged). Replace with a real export via the app's 'Export run' button.",
- "review": {
-  "run_id": "run-78dbf23e05b2",
-  "status": "PAUSED",
-  "trial_identifier": "OEV-125",
-  "jurisdiction": "EMA",
-  "flags": [
-   {
-    "flag_id": "AGENT2-8a69f34e",
-    "source": "agent_2",
-    "issue": "Potentially incomplete sponsor-to-regulatory-authority SAE reporting timeline specification",
-    "evidence": "The extracted protocol specifies that 'all SAEs must be reported by the Investigator to SCRO Pharmacovigilance, the Monitor and SBH within 24 hours of knowledge of the event.' This describes Investigator-to-Sponsor reporting (24-hour timeline), which aligns with EU 536/2014 requirements. However, the extraction schema did not capture explicit specification of sponsor-to-regulatory-authority timelines (7 days for fatal/life-threatening SUSARs, 15 days for non-fatal/non-life-threatening SUSARs) as mandated by EU Regulation 536/2014. Since this field is within the 'sae_reporting_timeline' schema element and may be present elsewhere in the full protocol but not captured by the extraction, a human reviewer should verify the full document contains both obligations with correct timelines for both reporting relationships.",
-    "supporting_quote": "in the case of fatal or life-threatening suspected unexpected serious adverse reactions, as soon as possible and in any event not later than seven days after the sponsor became aware of the reaction; in the case of non-fatal or non-life-threatening suspected unexpected serious adverse reactions, not later than 15 days after the sponsor became aware of the reaction",
-    "regulation_reference": "Regulation (EU) No 536/2014, Article 42(2) - Reporting of suspected unexpected serious adverse reactions by the sponsor to the Agency",
-    "retrieved_chunk_id": "chunk-ff736bc846b910fb",
-    "impact": "If sponsor-to-authority reporting timelines are genuinely absent from the full protocol, this could represent a gap in the pharmacovigilance plan, potentially delaying critical safety notifications to regulatory authorities beyond required deadlines.",
-    "recommendation": "Review full source document Section 9.5.6 and related pharmacovigilance sections to confirm sponsor obligations to report SUSARs to competent authorities within: 7 days for fatal/life-threatening events, 15 days for non-fatal/non-life-threatening events, and 7 days for events that change from non-fatal to fatal/life-threatening, as required by EU 536/2014. If absent, protocol should be amended to explicitly document these sponsor obligations.",
-    "severity": "low",
-    "grounded": null,
-    "applicable": null,
-    "extraction_confidence": 1.0,
-    "retrieval_score": 0.3831263482570648,
-    "llm_certainty": 0.65,
-    "final_confidence": null,
-    "insufficient_evidence": true
-   }
-  ],
-  "contradictions": [],
-  "stage_history": {
-   "1": {
-    "label": "Parse PDF",
-    "summary": "parsed"
-   },
-   "2": {
-    "label": "Discovery",
-    "summary": "label discovery complete"
-   },
-   "3": {
-    "label": "Structured Extraction",
-    "summary": "extracted — trial OEV-125"
-   },
-   "4": {
-    "label": "Schema Validation",
-    "summary": "PASSED"
-   },
-   "5": {
-    "label": "Contradiction Check (early)",
-    "summary": "0 inconsistencies found"
-   },
-   "6": {
-    "label": "Jurisdiction",
-    "summary": "jurisdiction: EMA"
-   },
-   "7": {
-    "label": "Rule Engine",
-    "summary": "7/7 rule(s) passed"
-   },
-   "8": {
-    "label": "Regulatory Retrieval",
-    "summary": "EMA + ICH scoped retrieval complete"
-   },
-   "9": {
-    "label": "Compliance Analysis",
-    "summary": "0 finding(s), 1 note(s)"
-   },
-   "10": {
-    "label": "Evidence Verification",
-    "summary": "1 passed, 0 dropped"
-   },
-   "11": {
-    "label": "Deep Contradiction Check",
-    "summary": "0 unresolved contradiction(s)"
-   },
-   "12": {
-    "label": "Human Review",
-    "summary": "paused — awaiting human review"
-   }
-  }
- },
- "report": {
-  "run_id": "run-78dbf23e05b2",
-  "generated_at": "2026-08-08T13:14:48.547238+00:00",
-  "trial_identifier": "OEV-125",
-  "phase": "Phase 2",
-  "jurisdiction": "EMA",
-  "sponsor": "Scandinavian Biopharma Holding AB",
-  "retry_count": 0,
-  "analysis_warnings": [],
-  "rule_engine_summary": {
-   "checks_run": 7,
-   "checks_passed": 7,
-   "flags_raised": 0,
-   "passed_rule_ids": [
-    "RULE-001",
-    "RULE-002",
-    "RULE-003",
-    "RULE-004",
-    "RULE-005",
-    "RULE-006",
-    "RULE-007"
-   ]
-  },
-  "agent_2_summary": {
-   "flags_raised": 1,
-   "dropped_by_evidence_filter": 0
-  },
-  "contradiction_summary": {
-   "early_check_findings": 0,
-   "deep_check_findings": 0
-  },
-  "flags": [
-   {
-    "flag_id": "AGENT2-8a69f34e",
-    "source": "agent_2",
-    "issue": "Potentially incomplete sponsor-to-regulatory-authority SAE reporting timeline specification",
-    "evidence": "The extracted protocol specifies that 'all SAEs must be reported by the Investigator to SCRO Pharmacovigilance, the Monitor and SBH within 24 hours of knowledge of the event.' This describes Investigator-to-Sponsor reporting (24-hour timeline), which aligns with EU 536/2014 requirements. However, the extraction schema did not capture explicit specification of sponsor-to-regulatory-authority timelines (7 days for fatal/life-threatening SUSARs, 15 days for non-fatal/non-life-threatening SUSARs) as mandated by EU Regulation 536/2014. Since this field is within the 'sae_reporting_timeline' schema element and may be present elsewhere in the full protocol but not captured by the extraction, a human reviewer should verify the full document contains both obligations with correct timelines for both reporting relationships.",
-    "supporting_quote": "in the case of fatal or life-threatening suspected unexpected serious adverse reactions, as soon as possible and in any event not later than seven days after the sponsor became aware of the reaction; in the case of non-fatal or non-life-threatening suspected unexpected serious adverse reactions, not later than 15 days after the sponsor became aware of the reaction",
-    "regulation_reference": "Regulation (EU) No 536/2014, Article 42(2) - Reporting of suspected unexpected serious adverse reactions by the sponsor to the Agency",
-    "retrieved_chunk_id": "chunk-ff736bc846b910fb",
-    "impact": "If sponsor-to-authority reporting timelines are genuinely absent from the full protocol, this could represent a gap in the pharmacovigilance plan, potentially delaying critical safety notifications to regulatory authorities beyond required deadlines.",
-    "recommendation": "Review full source document Section 9.5.6 and related pharmacovigilance sections to confirm sponsor obligations to report SUSARs to competent authorities within: 7 days for fatal/life-threatening events, 15 days for non-fatal/non-life-threatening events, and 7 days for events that change from non-fatal to fatal/life-threatening, as required by EU 536/2014. If absent, protocol should be amended to explicitly document these sponsor obligations.",
-    "severity": "low",
-    "grounded": null,
-    "applicable": null,
-    "extraction_confidence": 1.0,
-    "retrieval_score": 0.3831263482570648,
-    "llm_certainty": 0.65,
-    "final_confidence": 0.6749,
-    "insufficient_evidence": true,
-    "human_decision": "approve"
-   }
-  ],
-  "evidence_filter_dropped": [],
-  "contradictions": [],
-  "stage_history": {
-   "1": {
-    "label": "Parse PDF",
-    "summary": "parsed"
-   },
-   "2": {
-    "label": "Discovery",
-    "summary": "label discovery complete"
-   },
-   "3": {
-    "label": "Structured Extraction",
-    "summary": "extracted — trial OEV-125"
-   },
-   "4": {
-    "label": "Schema Validation",
-    "summary": "PASSED"
-   },
-   "5": {
-    "label": "Contradiction Check (early)",
-    "summary": "0 inconsistencies found"
-   },
-   "6": {
-    "label": "Jurisdiction",
-    "summary": "jurisdiction: EMA"
-   },
-   "7": {
-    "label": "Rule Engine",
-    "summary": "7/7 rule(s) passed"
-   },
-   "8": {
-    "label": "Regulatory Retrieval",
-    "summary": "EMA + ICH scoped retrieval complete"
-   },
-   "9": {
-    "label": "Compliance Analysis",
-    "summary": "0 finding(s), 1 note(s)"
-   },
-   "10": {
-    "label": "Evidence Verification",
-    "summary": "1 passed, 0 dropped"
-   },
-   "11": {
-    "label": "Deep Contradiction Check",
-    "summary": "0 unresolved contradiction(s)"
-   },
-   "12": {
-    "label": "Human Review",
-    "summary": "paused — awaiting human review"
-   },
-   "13": {
-    "label": "Record Feedback",
-    "summary": "1 decision(s) recorded"
-   },
-   "14": {
-    "label": "Report Generation",
-    "summary": "report generated"
-   }
-  }
- },
- "meta": {
-  "source": "recorded",
-  "label": "Recorded run · OEV-125 (Scandinavian Biopharma, Phase 2, EMA)"
- }
+    "_note":  "Recorded run: GET /report/run-a88ee1f10750 (ARCT-165-01), captured 2026-12-06. The player rebuilds the review stage from the report.",
+    "review":  null,
+    "report":  {
+                   "run_id":  "run-a88ee1f10750",
+                   "generated_at":  "2026-12-06T09:39:58.561758+00:00",
+                   "trial_identifier":  "ARCT-165-01",
+                   "phase":  "1/2",
+                   "jurisdiction":  "unknown",
+                   "sponsor":  "Arcturus Therapeutics, Inc.",
+                   "retry_count":  0,
+                   "analysis_warnings":  [
+
+                                         ],
+                   "rule_engine_summary":  {
+                                               "checks_run":  7,
+                                               "checks_passed":  6,
+                                               "flags_raised":  1,
+                                               "passed_rule_ids":  [
+                                                                       "RULE-001",
+                                                                       "RULE-002",
+                                                                       "RULE-003",
+                                                                       "RULE-004",
+                                                                       "RULE-005",
+                                                                       "RULE-006"
+                                                                   ]
+                                           },
+                   "compliance_coverage":  {
+                                               "requirements_checked":  17,
+                                               "satisfied":  1,
+                                               "gap":  0,
+                                               "unclear":  1,
+                                               "not_applicable":  15,
+                                               "not_assessed":  0,
+                                               "not_assessed_chunk_ids":  [
+
+                                                                          ],
+                                               "assessments":  [
+                                                                   {
+                                                                       "chunk_id":  "chunk-ae9d5bd528574fea",
+                                                                       "topic":  "sae_reporting",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "2.7.2, 2.8",
+                                                                       "verdict":  "satisfied",
+                                                                       "requirement":  "SAEs should be reported immediately by the investigator to the sponsor after the investigator becomes aware, with causality assessment, within the time periods specified in the protocol.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "The extracted Investigator-to-Sponsor (CRO) SAE timeline is \u0027immediately (i.e., within 24 hours)\u0027 after first knowledge, which matches the immediate-reporting requirement. Causality assessment is not shown in the extraction but the timing requirement is clearly met."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-7a559ed75abef1f8",
+                                                                       "topic":  "sae_reporting",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "3.13.2 (part 1)",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "The sponsor must expedite SUSAR reporting to regulatory authorities and submit safety updates and periodic reports.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "This is a Sponsor-to-Authority obligation, distinct from the Investigator-to-Sponsor timeline extracted. It is a sponsor-internal regulatory process not expected to be in the extracted protocol fields."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-116a069f3e27c05c",
+                                                                       "topic":  "sae_reporting",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "3.13.2 (part 2)",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "Alternative safety reporting arrangements (e.g., SAEs that are endpoints) must be agreed with authorities and described in the protocol.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "The extracted data shows all SAEs reported within 24 hours with no alternative arrangements; the chunk only applies if alternative arrangements are used, so nothing is imposed here."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-bddbf2a71ae7fec8",
+                                                                       "topic":  "sae_reporting",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "3.13, 3.13.1",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "The sponsor must continuously evaluate safety and review safety information in a timely manner, communicating new information to relevant parties.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "Sponsor-internal safety review obligations; not an in-schema protocol content item."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-cd71394c15f14a32",
+                                                                       "topic":  "sae_reporting",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "C.3.3 (part 6)",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "Provides definitions of AE, ADR and SAE.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "Glossary definitions that impose no protocol content requirement."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-911d056f45287c10",
+                                                                       "topic":  "eligibility",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "3.16.2 (part 1)",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "The sponsor should develop a statistical analysis plan and pre-define criteria for inclusion/exclusion of participants from analysis sets.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "Statistical analysis planning is outside the extracted schema fields."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-396be4c55929513e",
+                                                                       "topic":  "eligibility",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "3.1.1, 3.1.2, 3.1.3, 3.1.4, 3.2, 3.3",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "The sponsor should ensure adequate supporting data, quality by design, operational feasibility, resources and allocation of activities when planning trials.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "General sponsor planning obligations that cannot be judged from the extracted fields."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-26201b9f0c57c91b",
+                                                                       "topic":  "eligibility",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "B.1.1, B.1.3, B.2.1, B.2.2, B.2.3, B.2.4, B.2.5, B.2.6, B.2.7, B.3, B.4, B.4.1",
+                                                                       "verdict":  "unclear",
+                                                                       "requirement":  "Protocol must include identification, IP description, population description, and a specific statement of primary and secondary endpoints.",
+                                                                       "finding":  "The extraction lists a primary endpoint that combines safety and immunogenicity, but secondary_endpoints is empty, so the protocol\u0027s specific statement of secondary endpoints (if any) cannot be confirmed.",
+                                                                       "reasoning":  "Protocol identifier, population (study arms) and primary endpoint are captured, but the empty secondary endpoint list may be an extraction omission, since immunogenicity appears to be folded into the primary endpoint. The chunk allows \u0027secondary endpoints, if any\u0027, so this needs human confirmation."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-4cab2be14d6ae654",
+                                                                       "topic":  "eligibility",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "B.10.4, B.10.5, B.11, B.12, B.12.1, B.12.2, B.12.3, B.13, B.14.1",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "Protocol must cover statistical methods, direct access to source records, QC/QA, ethics, and data collection specification.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "These topics (statistics, source access, QA, ethics, data collection) are outside the extracted schema fields."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-dad6caf7db58ee7e",
+                                                                       "topic":  "sponsor_safety_reporting",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "A.1.2",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "The IB\u0027s reference safety information serves as the basis for determining expectedness for SUSAR expedited reporting.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "Describes IB content and sponsor expectedness assessment, not an in-schema protocol field."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-e96471b1e36b27b6",
+                                                                       "topic":  "sponsor_safety_reporting",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "1.4.8, 1.4.9, 1.5.1, 1.5.2, 2.1.1",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "Investigator/institution should promptly report specified matters (including SUSARs) to the IRB/IEC; also covers IRB/IEC records and investigator qualifications.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "Concerns investigator-to-IRB reporting and IRB administrative duties, which differ from the extracted investigator-to-sponsor SAE timeline and are out of schema."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-cfd035fba2ee01f6",
+                                                                       "topic":  "sponsor_safety_reporting",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "C.3.3 (part 7)",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "Provides definitions of SAE, SUSAR and other glossary terms.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "Definitions only; no protocol requirement."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-650bf131d3c032d9",
+                                                                       "topic":  "protocol_amendments",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "A.3.7 (part 2)",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "Protocol should be clear, concise, operationally feasible and minimize unnecessary complexity.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "General protocol design principles; not judgeable against specific in-schema fields."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-4245b4b6d3139a2f",
+                                                                       "topic":  "protocol_amendments",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "C.3.3 (part 17)",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "Glossary definitions of protocol, amendment, QA, QC, randomisation, and RSI.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "Definitions only; no protocol requirement imposed."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-3253e35e68c7920c",
+                                                                       "topic":  "protocol_amendments",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "3.13.3, 3.14, 3.14.1, 3.14.2, 3.14.3",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "The sponsor should act promptly on immediate hazards, and address insurance, indemnification and compensation.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "Sponsor-internal hazard management and insurance obligations; out of schema."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-48c6192d8e2451eb",
+                                                                       "topic":  "endpoints",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "C.3.3 (part 2)",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "Lists essential records to be retained, including safety notifications and reports.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "Essential records list is administrative and imposes no in-schema protocol content."
+                                                                   },
+                                                                   {
+                                                                       "chunk_id":  "chunk-9df3f82fad1c243f",
+                                                                       "topic":  "endpoints",
+                                                                       "regulation_source":  "ICH E6(R3) GCP",
+                                                                       "section_ref":  "C.3.3 (part 5)",
+                                                                       "verdict":  "not_applicable",
+                                                                       "requirement":  "Lists essential records and provides adverse event glossary definitions.",
+                                                                       "finding":  null,
+                                                                       "reasoning":  "Essential records list and definitions; no in-schema protocol requirement."
+                                                                   }
+                                                               ]
+                                           },
+                   "agent_2_summary":  {
+                                           "flags_raised":  1,
+                                           "dropped_by_evidence_filter":  0
+                                       },
+                   "contradiction_summary":  {
+                                                 "early_check_findings":  4,
+                                                 "deep_check_findings":  8
+                                             },
+                   "flags":  [
+                                 {
+                                     "flag_id":  "RULE-007",
+                                     "source":  "rule_engine",
+                                     "issue":  "Jurisdiction could not be determined from extracted IND/EudraCT fields",
+                                     "evidence":  null,
+                                     "supporting_quote":  null,
+                                     "regulation_reference":  "N/A â process gap, not a regulatory citation",
+                                     "retrieved_chunk_id":  null,
+                                     "impact":  "Compliance checks were limited to jurisdiction-agnostic ICH-GCP content only. FDA- or EMA-specific requirements were NOT checked, since which framework applies could not be determined from the extracted IND/EudraCT fields.",
+                                     "recommendation":  "Manually confirm trial jurisdiction before relying on this report\u0027s compliance findings.",
+                                     "severity":  "high",
+                                     "grounded":  null,
+                                     "applicable":  null,
+                                     "extraction_confidence":  null,
+                                     "retrieval_score":  null,
+                                     "llm_certainty":  null,
+                                     "final_confidence":  1.0,
+                                     "insufficient_evidence":  false,
+                                     "human_decision":  "approve"
+                                 },
+                                 {
+                                     "flag_id":  "AGENT2-0fa40277",
+                                     "source":  "agent_2",
+                                     "issue":  "Verify: The extraction lists a primary endpoint that combines safety and immunogenicity, but secondary_endpoints is empty, so the protocol\u0027s specific statement of secondary endpoints (if any) cannot be confirmed.",
+                                     "evidence":  "secondary_endpoints: []; primary_endpoint includes both safety/reactogenicity and immunogenicity measures Protocol identifier, population (study arms) and primary endpoint are captured, but the empty secondary endpoint list may be an extraction omission, since immunogenicity appears to be folded into the primary endpoint. The chunk allows \u0027secondary endpoints, if any\u0027, so this needs human confirmation.",
+                                     "supporting_quote":  "B.4.1 A specific statement of the primary endpoints and the secondary endpoints, if any, to be measured during the trial.",
+                                     "regulation_reference":  "ICH E6(R3) Appendix B.4.1",
+                                     "retrieved_chunk_id":  "chunk-26201b9f0c57c91b",
+                                     "impact":  "If secondary endpoints exist in the full protocol but were not extracted, endpoint specification cannot be verified.",
+                                     "recommendation":  "Check the full protocol\u0027s objectives/endpoints section to confirm whether secondary endpoints are defined and whether immunogenicity is truly a primary endpoint.",
+                                     "severity":  "low",
+                                     "grounded":  null,
+                                     "applicable":  null,
+                                     "extraction_confidence":  0.99,
+                                     "retrieval_score":  0.47402065992355347,
+                                     "llm_certainty":  0.6,
+                                     "final_confidence":  0.679206197977066,
+                                     "insufficient_evidence":  true,
+                                     "human_decision":  "approve"
+                                 }
+                             ],
+                   "evidence_filter_dropped":  [
+
+                                               ],
+                   "contradictions":  [
+                                          {
+                                              "description":  "Sub-cohort A1 is described as having a 1:1:1 randomization among three vaccines (ARCT-165, ARCT-154, ARCT-021) with only 12 participants, which divides into 4 per arm. Cohort B has the same 1:1:1 structure with 36 participants (12 per arm), so the A1 size is internally unusual relative to its stated structure. This is not impossible, but the stated structure and small n are in tension.",
+                                              "section_refs":  [
+
+                                                               ],
+                                              "severity":  "medium",
+                                              "check_stage":  "early",
+                                              "contradiction_type":  null,
+                                              "llm_confidence":  null
+                                          },
+                                          {
+                                              "description":  "ARCT-021 appears as a study vaccine in the arms (Sub-cohort A1, A2, Cohort B), yet exclusion criteria exclude individuals who previously received ARCT-021 in both Cohort A and Cohort B. The arms use ARCT-021 as an assigned study product while the criteria treat prior ARCT-021 receipt as a disqualifier; this is consistent only if prior (not current) exposure is meant, but the Cohort B exclusion (\u0027Previously received another authorized or investigational vaccine (including ARCT-021)\u0027) conflicts with the Cohort B inclusion requirement of prior BNT162b2 (an authorized vaccine), since all Cohort B participants must have previously received another authorized vaccine.",
+                                              "section_refs":  [
+
+                                                               ],
+                                              "severity":  "medium",
+                                              "check_stage":  "early",
+                                              "contradiction_type":  null,
+                                              "llm_confidence":  null
+                                          },
+                                          {
+                                              "description":  "Primary endpoint combines safety/reactogenicity and immunogenicity (neutralizing antibody titers, binding IgG), while secondary_endpoints is empty. Immunogenicity measures are listed as primary endpoints in the same field, which is an inconsistent endpoint hierarchy (immunogenicity is typically secondary in a safety-focused Phase 1/2), and no secondary endpoints are recorded at all.",
+                                              "section_refs":  [
+
+                                                               ],
+                                              "severity":  "medium",
+                                              "check_stage":  "early",
+                                              "contradiction_type":  null,
+                                              "llm_confidence":  null
+                                          },
+                                          {
+                                              "description":  "Sub-cohort A1 requires participants to be seronegative at screening, and the exclusion criteria exclude A1 participants with a positive nucleocapsid antibody test \u0027to be performed in South Africa and the US only\u0027, whereas the Sub-cohort A2 inclusion requires a positive nucleocapsid test \u0027all countries\u0027. The country restriction on the A1 seronegativity test is inconsistent with A1 being defined as seronegative at screening across the whole study population.",
+                                              "section_refs":  [
+
+                                                               ],
+                                              "severity":  "medium",
+                                              "check_stage":  "early",
+                                              "contradiction_type":  null,
+                                              "llm_confidence":  null
+                                          },
+                                          {
+                                              "description":  "Duration of Cohort A follow-up and participation is stated inconsistently. Section 6.2.1 says Cohort A participants are followed \u0027for 12 months post-second dose until Day 394\u0027. The Synopsis and Section 6.2.1.7 define the Final Visit as Day 394, a total of up to 422 days including screening. Synopsis Objective 1 defines Final Visit as \u0027365 days after the last study vaccine dose\u0027, but the second dose is on Day 29, so 365 days after it is Day 394; this is consistent. By contrast, Section 7.5.4 states immune response kinetics will be evaluated \u0027through 365 days after the last vaccination\u0027. This is consistent for Cohort A (Day 394) but, for Cohort B (single dose, Final Visit Day 366), is consistent only if measured from Day 1. These statements are reconcilable and do not conflict.",
+                                              "section_refs":  [
+                                                                   "6.2.1",
+                                                                   "7.5.4"
+                                                               ],
+                                              "severity":  "low",
+                                              "check_stage":  "deep",
+                                              "contradiction_type":  "editorial",
+                                              "llm_confidence":  0.1
+                                          },
+                                          {
+                                              "description":  "Cohort B prior-vaccination interval. The Synopsis and Section 3.1 say Cohort B participants received BNT162b2 \u00275 months or longer prior to study enrollment\u0027. Section 4.1.2 excludes those who \u0027have not received 2 doses within at least 5 months prior to study enrollment\u0027, worded as \u0027within\u0027 rather than \u0027at least ... prior\u0027. Read literally, \u0027within at least 5 months\u0027 is incoherent versus \u0027received 5 months or longer ago\u0027. This is a wording inconsistency about the same eligibility rule.",
+                                              "section_refs":  [
+                                                                   "3.1",
+                                                                   "4.1.1",
+                                                                   "4.1.2"
+                                                               ],
+                                              "severity":  "low",
+                                              "check_stage":  "deep",
+                                              "contradiction_type":  "editorial",
+                                              "llm_confidence":  0.3
+                                          },
+                                          {
+                                              "description":  "Age range of the study population. Section 4.1 and the Synopsis state initial enrollment of adults \u003e=21 to \u003c65 years (Synopsis, Target Population) or \u003e=21 to \u003c=65 years (Sections 3.1, 4.1, 4.1.1). The Synopsis uses \u0027\u003c65\u0027 while the body uses \u0027\u003c=65\u0027, so participants aged exactly 65 are excluded in one place and included in the other.",
+                                              "section_refs":  [
+                                                                   "Synopsis",
+                                                                   "3.1",
+                                                                   "4.1",
+                                                                   "4.1.1"
+                                                               ],
+                                              "severity":  "medium",
+                                              "check_stage":  "deep",
+                                              "contradiction_type":  "possible",
+                                              "llm_confidence":  0.4
+                                          },
+                                          {
+                                              "description":  "Hypersensitivity stopping rule thresholds differ between the individual-participant rule and the study-wide pausing rule for the same event type. Section 4.2.2.1 (individual) triggers on a hypersensitivity episode considered \u0027possibly, probably, or definitely related\u0027. Section 4.2.4 (study-wide) triggers only when \u0027probably or definitely related\u0027. Section 4.2.4 also requires SRC confirmation. This may be an intentional distinction by scope, but the relatedness thresholds for the same event are different.",
+                                              "section_refs":  [
+                                                                   "4.2.2.1",
+                                                                   "4.2.4"
+                                                               ],
+                                              "severity":  "medium",
+                                              "check_stage":  "deep",
+                                              "contradiction_type":  "possible",
+                                              "llm_confidence":  0.3
+                                          },
+                                          {
+                                              "description":  "Solicited-AE collection vs. visit schedule and diary-collection timing. Section 6.1.7 says diary compliance is checked at visits 3 and 7 days post-vaccination and Diary Cards are collected on Day 8 (Cohort A and B) and Day 36 (Cohort A). Appendix 1 and Section 6.2.1.3 list the Cohort A post-vaccination visits at Days 4/32 and 8/36, which are consistent. Section 6.3.1.2.8 says AEs are assessed \u0027from the time the participant signs the informed consent form\u0027. Section 6.3.1.2.11 says AEs occurring prior to study vaccine administration will be \u0027recorded as medical history\u0027, whereas Section 6.3.1.2 says pre-dose AEs are listed separately in the CSR as non-treatment-emergent AEs. Pre-dose AEs are thus handled in two incompatible ways (medical history vs. captured as AEs and listed separately).",
+                                              "section_refs":  [
+                                                                   "6.3.1.2",
+                                                                   "6.3.1.2.8",
+                                                                   "6.3.1.2.11"
+                                                               ],
+                                              "severity":  "medium",
+                                              "check_stage":  "deep",
+                                              "contradiction_type":  "possible",
+                                              "llm_confidence":  0.5
+                                          },
+                                          {
+                                              "description":  "Withdrawal criteria before vs. after vaccination. Section 4.2.3 says a participant will be withdrawn if \u0027Study vaccine is not administered\u0027 prior to first administration, yet Section 4.2.1 states vaccination delays for fever, illness or antipyretic use are expected and vaccination \u0027may be performed once these criteria are no longer met\u0027. A participant whose vaccine is delayed temporarily has not had vaccine administered, so the withdrawal criterion could conflict with the delay provision.",
+                                              "section_refs":  [
+                                                                   "4.2.1",
+                                                                   "4.2.3"
+                                                               ],
+                                              "severity":  "medium",
+                                              "check_stage":  "deep",
+                                              "contradiction_type":  "possible",
+                                              "llm_confidence":  0.3
+                                          },
+                                          {
+                                              "description":  "Prohibited concomitant vaccine and steroid thresholds differ. Exclusion criterion (Section 4.1.2) bars systemic corticosteroids exceeding 10 mg/day prednisone equivalent. Section 5.7.2 says immunosuppressive corticosteroids at doses of 20 mg prednisone equivalent/day or higher are the concomitant medications affecting eligibility for second dose/evaluability. The thresholds (10 mg vs. 20 mg) are inconsistent for the same drug class, though they apply at different phases (eligibility vs. on-study use).",
+                                              "section_refs":  [
+                                                                   "4.1.2",
+                                                                   "5.7.2"
+                                                               ],
+                                              "severity":  "medium",
+                                              "check_stage":  "deep",
+                                              "contradiction_type":  "possible",
+                                              "llm_confidence":  0.35
+                                          },
+                                          {
+                                              "description":  "Sentinel-participant safety observation and Cohort A2 composition. Section 3.1 says the first 3 participants in A1 and B and the first 4 in A2 are sentinels. The SRC description in Sections 7.6.1 and the Synopsis refers to sentinel review in \u0027each cohort\u0027. Section 3.1 states Sub-cohort A2 randomization is 3:1 ARCT-154:ARCT-021, whereas the Synopsis states sub-cohort composition without randomization ratios; no statement is incompatible with the other.",
+                                              "section_refs":  [
+                                                                   "3.1",
+                                                                   "7.6.1"
+                                                               ],
+                                              "severity":  "low",
+                                              "check_stage":  "deep",
+                                              "contradiction_type":  "editorial",
+                                              "llm_confidence":  0.1
+                                          }
+                                      ],
+                   "stage_history":  {
+                                         "1":  {
+                                                   "label":  "Parse PDF",
+                                                   "summary":  "112 pages, 253 sections, 43 tables"
+                                               },
+                                         "2":  {
+                                                   "label":  "Discovery",
+                                                   "summary":  "label discovery complete"
+                                               },
+                                         "3":  {
+                                                   "label":  "Structured Extraction",
+                                                   "summary":  "extracted â trial ARCT-165-01"
+                                               },
+                                         "4":  {
+                                                   "label":  "Schema Validation",
+                                                   "summary":  "PASSED"
+                                               },
+                                         "5":  {
+                                                   "label":  "Contradiction Check (early)",
+                                                   "summary":  "4 inconsistencies found"
+                                               },
+                                         "6":  {
+                                                   "label":  "Jurisdiction",
+                                                   "summary":  "jurisdiction: unknown"
+                                               },
+                                         "7":  {
+                                                   "label":  "Rule Engine",
+                                                   "summary":  "6/7 rule(s) passed"
+                                               },
+                                         "8":  {
+                                                   "label":  "Regulatory Retrieval",
+                                                   "summary":  "17 chunk(s) retrieved"
+                                               },
+                                         "9":  {
+                                                   "label":  "Compliance Analysis",
+                                                   "summary":  "17 requirement(s) checked: 1 satisfied, 0 gap, 1 to verify, 15 n/a"
+                                               },
+                                         "10":  {
+                                                    "label":  "Evidence Verification",
+                                                    "summary":  "1 passed, 0 dropped"
+                                                },
+                                         "11":  {
+                                                    "label":  "Deep Contradiction Check",
+                                                    "summary":  "8 unresolved contradiction(s)"
+                                                },
+                                         "12":  {
+                                                    "label":  "Human Review",
+                                                    "summary":  "paused â awaiting human review"
+                                                },
+                                         "13":  {
+                                                    "label":  "Record Feedback",
+                                                    "summary":  "2 decision(s) recorded"
+                                                },
+                                         "14":  {
+                                                    "label":  "Report Generation",
+                                                    "summary":  "report generated"
+                                                }
+                                     }
+               },
+    "meta":  {
+                 "source":  "recorded",
+                 "label":  "Recorded run - ARCT-165-01 (Arcturus Therapeutics, Phase 1/2, jurisdiction unknown)"
+             }
 }
