@@ -37,6 +37,10 @@ class Settings:
     ]
     PINECONE_API_KEY: str = os.environ.get("PINECONE_API_KEY", "")
     PINECONE_INDEX_NAME: str = os.environ.get("PINECONE_INDEX_NAME", "sentinel-gcp-regulations")
+    # Which namespace the app reads. A corpus rebuild is written to a NEW
+    # namespace and switched to here only after it checks out — the old one
+    # stays intact as an instant rollback (see ingestion/upsert_to_pinecone.py).
+    PINECONE_NAMESPACE: str = os.environ.get("PINECONE_NAMESPACE", "default")
     VECTOR_STORE_BACKEND: str = os.environ.get("VECTOR_STORE_BACKEND", "faiss")
     DATABASE_URL: str = os.environ.get("DATABASE_URL", "")
     MAX_EXTRACTION_RETRIES: int = int(os.environ.get("MAX_EXTRACTION_RETRIES", "1"))
