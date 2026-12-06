@@ -125,7 +125,12 @@ export function summarize({ review, report, decisions }) {
     .filter((s) => /could not complete/i.test(s.summary || ""))
     .map((s) => `${s.label}: ${s.summary}`);
 
+  // Requirement-by-requirement verdicts (newer runs). Older runs and the
+  // recorded fixture don't have it — the UI falls back to citation counts.
+  const coverage = src.compliance_coverage && src.compliance_coverage.requirements_checked ? src.compliance_coverage : null;
+
   return {
+    coverage,
     flagsTotal: flags.length,
     openLevel,
     citations: cited.length,
