@@ -47,6 +47,8 @@ CASES = {
 
 
 def main():
+    from sentinel_gcp.config import settings
+    print(f"Pinecone index '{settings.PINECONE_INDEX_NAME}', namespace '{settings.PINECONE_NAMESPACE}'")
     for label, (jurisdiction, extraction) in CASES.items():
         state = retrieve({"extraction": extraction, "jurisdiction": jurisdiction})
         chunks = state["retrieved_chunks"]
