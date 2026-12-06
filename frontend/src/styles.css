@@ -284,9 +284,24 @@ button, input { font: inherit; color: inherit; }
 @media print {
   body { background: #fff; }
   .top__right, .result__actions, .finding__review .decide, .note, .filters, .signoff, .alert:not(.alert--warn) { display: none !important; }
-  .main { padding: 0; max-width: none; }
+  /* The audit trail is an on-screen working view; in the issued PDF its
+     status marks lose their fills and read as "not completed". */
+  .result__side { display: none !important; }
+  .main { padding: 0; max-width: none; width: 100%; }
+  .top { padding: 0 0 10px; }
   .result__body { grid-template-columns: 1fr; }
-  .finding, .band, .phase { break-inside: avoid; }
+  /* A finding may span pages (it's often taller than what's left of page
+     1); keep its heading with its body and never split the redline itself. */
+  .band, .phase { break-inside: avoid; }
+  .finding__head { break-after: avoid; break-inside: avoid; }
+  .redline .link { display: none; }
+  .band { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .band__item:nth-child(n) { border-top: 0; border-left: 1px solid var(--line-2); }
+  .band__item:first-child { border-left: 0; }
+  .band__value { font-size: 22px; }
+  /* The baseline input is an on-screen control; print only its result
+     ("≈ N reviewer hours returned", shown for measured live runs). */
+  .baseline { display: none; }
   .doc--clamp { -webkit-line-clamp: unset; display: block; }
 }
 
