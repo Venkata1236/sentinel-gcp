@@ -1,24 +1,40 @@
 """
 compliance_check — Node 10 of the Sentinel-GCP pipeline (Agent 2).
 
-...(existing docstring, plus:)
+REQUIREMENT-BY-REQUIREMENT ASSESSMENT (round 3, 2026-12-06)
+Previously the model was asked an open question — "find genuine issues"
+— and told that "silence on a topic already means nothing to report".
+Measured on claude-sonnet-5-5 against identical input (OEV-125, 17
+retrieved passages, adaptive thinking): a grounded finding appeared in
+1 of 4 runs; the other 3 skimmed (~350 output tokens) and returned empty
+lists. An unchecked requirement was indistinguishable from a satisfied
+one — the exact failure this pipeline exists to prevent.
 
-IMPROVEMENT (round 2): insufficient_evidence findings are now a
-STRUCTURALLY SEPARATE category, not a boolean flag alongside a normal
-severity — a downstream consumer reading only `severity` can no longer
-mistake an "I can't tell" finding for an actual violation. The prompt
-is also now given the EXPLICIT list of fields ProtocolExtraction
-actually captures, so absence-claims can only be raised about concepts
-genuinely outside the schema when the model correctly recognizes them
-as such — rather than guessing at what "extracted data" might contain.
+Now the model must return ONE VERDICT FOR EVERY RETRIEVED PASSAGE:
+  satisfied       — the extracted data clearly addresses the requirement
+  gap             — positive evidence the protocol conflicts with / falls
+                    short of the requirement  -> ComplianceFlag (medium/high)
+  unclear         — the requirement concerns an in-schema field that is
+                    silent or ambiguous in the extraction -> "Verify" note
+  not_applicable  — imposes nothing on in-schema protocol content
+Code checks coverage: a passage with no verdict (or a malformed one) is
+counted as NOT ASSESSED and reported as a warning — never as satisfied.
+The full verdict list is kept in state["compliance_coverage"] so the
+report can say "17 requirements checked: 14 satisfied, 1 gap, 2 to verify".
+
+Kept from earlier rounds: jurisdiction scoping, the explicit schema-field
+list, out-of-schema topic backstop, speculative-language demotion,
+citation binding (chunk_id must be one we retrieved; an exact supporting
+quote is required), and recording a warning whenever the check cannot
+complete.
 """
 import logging
+import re
 import uuid
 
 from anthropic import Anthropic
 
 from sentinel_gcp.llm import create_message, response_text, has_text
-
 from sentinel_gcp.schema.compliance import ComplianceFlag
 from sentinel_gcp.graph.state import GraphState
 from sentinel_gcp.utils.json_parsing import parse_claude_json
@@ -30,35 +46,17 @@ client = Anthropic(api_key=settings.ANTHROPIC_API_KEY)
 
 MAX_REFUSAL_RETRIES = 2
 
-# Hedged language is a direct signal the model itself isn't confident this
-# is a real violation — not something to trust as-is at "medium"/"high"
-# severity. Checked against `issue` ONLY, not `evidence` — evidence quotes
-# or paraphrases the source regulatory chunk, which legitimately contains
-# words like "may" in its own conditional structure (e.g. "SUSARs may
-# require expedited reporting") without that reflecting the MODEL's
-# confidence at all. Scanning evidence too caused a real false-positive
-# demotion (SAE-reporting-relationship finding, previously confirmed
-# grounded at 0.95 confidence, got rerouted here for a hedge word that
-# was almost certainly in the quoted source text, not the model's claim).
-import re
+VERDICTS = ("satisfied", "gap", "unclear", "not_applicable")
 
+# Hedged wording in a GAP's own requirement/reasoning means the model is
+# not confident it is a real violation — demote it to a "Verify" note.
 _SPECULATIVE_LANGUAGE_PATTERN = re.compile(
     r"\b(may|might|appears?|could|likely|seems?|possibly)\b", re.IGNORECASE
 )
 
-
-def _has_speculative_language(raw: dict) -> bool:
-    return bool(_SPECULATIVE_LANGUAGE_PATTERN.search(raw.get("issue", "")))
-
-
-# Prompt-only enforcement of "don't flag out-of-schema topics" failed twice
-# in real testing — the model generated "withdrawal procedures not captured
-# in extraction schema" notes across multiple runs despite that exact
-# phrase being named as a banned example in the prompt. This is a
-# deterministic backstop, not a replacement for the prompt instruction —
-# catches known out-of-schema topics regardless of whether the model
-# followed the rule. List mirrors the prompt's named examples; extend both
-# together if a new out-of-schema topic starts slipping through.
+# Deterministic backstop for topics the extraction schema never captures
+# (prompt-only enforcement failed in earlier real testing). A gap/unclear
+# verdict on one of these is converted to not_applicable.
 _OUT_OF_SCHEMA_TOPICS = [
     "withdrawal procedure",
     "data monitoring committee",
@@ -71,16 +69,6 @@ _OUT_OF_SCHEMA_TOPICS = [
     "informed consent process",
 ]
 
-
-def _is_out_of_schema_topic(raw: dict) -> bool:
-    text = raw.get("issue", "").lower()
-    return any(topic in text for topic in _OUT_OF_SCHEMA_TOPICS)
-
-# The ACTUAL fields ProtocolExtraction captures — given to the model
-# explicitly so it can distinguish "this concept isn't even in our
-# extraction schema" from "this field exists in the schema but came
-# back empty for this document." Keep this in sync with
-# sentinel_gcp/schema/extraction.py if fields are added/removed.
 EXTRACTED_SCHEMA_FIELDS = """
 - trial_identifier, sponsor, phase, ind_number, eudract_number
 - study_arms (cohort name, participant count, randomization ratio, population description)
@@ -89,94 +77,71 @@ EXTRACTED_SCHEMA_FIELDS = """
 - sae_reporting_timeline
 """
 
+
 def _build_compliance_system_prompt(jurisdiction: str | None) -> str:
     jurisdiction_label = jurisdiction or "UNDETERMINED"
     return f"""You are performing a ROUTINE REGULATORY COMPLIANCE REVIEW of a \
-publicly registered clinical trial protocol (registered on ClinicalTrials.gov, a US government \
-database of clinical trials). This is standard due-diligence work performed by clinical research \
-organizations and regulatory affairs teams — comparing protocol documentation against publicly \
-available regulatory text (FDA, EMA, ICH-GCP) to identify documentation gaps before submission.
+publicly registered clinical trial protocol, comparing its extracted content against \
+publicly available regulatory text (FDA, EMA, ICH-GCP) — standard due-diligence work done \
+by regulatory affairs teams before submission.
 
-You have been given extracted protocol data and RETRIEVED REGULATION TEXT relevant to specific \
-compliance topics. Your job is to identify genuinely nuanced compliance concerns — NOT simple \
-presence/absence checks (those are already handled separately by deterministic rules).
+You are given EXTRACTED PROTOCOL DATA and a numbered set of RETRIEVED CHUNKS of regulation \
+text. YOUR TASK IS TO ASSESS EVERY RETRIEVED CHUNK. Return exactly one assessment per chunk_id \
+listed — do not skip any, do not invent chunk_ids. Silence is not an option: a chunk you do not \
+assess is recorded as "not assessed", which is treated as an incomplete review.
 
-JURISDICTION SCOPE: this protocol's determined regulatory jurisdiction is {jurisdiction_label}. \
-The RETRIEVED CHUNKS below have already been filtered to {jurisdiction_label}-relevant and \
-ICH-GCP sources (ICH-GCP applies globally regardless of jurisdiction) — do not reason about a \
-DIFFERENT jurisdiction's specific regulatory mechanisms (e.g. FDA IND numbers, 21 CFR \
-requirements) from your own general knowledge if {jurisdiction_label} is not FDA, unless the \
-extracted protocol data ITSELF explicitly indicates a submission under that other jurisdiction. \
-Every finding or note must trace to a chunk actually present in RETRIEVED CHUNKS below — if a \
-regulatory concept occurs to you but isn't grounded in one of those chunks, do not raise it.
-
-Only raise a COMPLIANCE FINDING when there's a real judgment call to make, based on POSITIVE \
-EVIDENCE — content that IS present in the extracted data but is ambiguous, incomplete, or \
-substantively doesn't satisfy what the regulation requires. Do NOT flag something just because \
-you can — if the extracted content clearly and adequately addresses a retrieved regulation's \
-requirement, do not manufacture a finding.
+JURISDICTION SCOPE: this protocol's determined jurisdiction is {jurisdiction_label}. The chunks \
+were already filtered to {jurisdiction_label}-relevant and ICH-GCP sources. Do not reason about \
+another jurisdiction's mechanisms from general knowledge.
 
 THE EXTRACTION SCHEMA ONLY CAPTURES THESE FIELDS:
 {EXTRACTED_SCHEMA_FIELDS}
-The following are OUT-OF-SCHEMA topics — the extraction pipeline was never designed to capture \
-them, so you have NO extracted data to judge them against. NEVER generate a compliance_finding \
-OR an insufficient_evidence_note about ANY of these, no matter how directly a retrieved \
-regulation discusses them: withdrawal procedures, data monitoring committee (DMC) composition, \
-statistical analysis plan (SAP) details, justification for demographic/gender/age allocation, \
-blinding/unblinding procedures, informed consent process mechanics. This list is illustrative, \
-not exhaustive — the general rule is: if a concept is not one of the fields listed above, it is \
-out of scope for BOTH output categories, full stop. This is different from a concept that IS in \
-the schema above but came back empty/null for THIS document — that MAY be worth an \
-insufficient-evidence note (see below), since it's at least plausible the field is genuinely \
-absent. Before writing ANY item, check: is the topic one of the schema fields listed above? If \
-not, do not write the item — regardless of which output category you were about to put it in.
+Topics outside these fields (withdrawal procedures, DMC composition, statistical analysis plan \
+details, demographic allocation justification, blinding/unblinding procedures, informed consent \
+process mechanics, sponsor-internal processes, etc.) cannot be judged from the extracted data — \
+use "not_applicable" for those.
 
-REPORTING-RELATIONSHIP CHECK: when comparing timelines/obligations between the protocol and a \
-retrieved regulation, verify they govern the SAME reporting relationship — e.g. \
-Investigator-to-Sponsor and Sponsor-to-Regulatory-Authority are DIFFERENT obligations between \
-different parties. Do not treat a timeline as mismatched with a regulation unless both sides \
-actually govern the same parties and the same reporting step.
+VERDICTS — choose exactly one per chunk:
+- "satisfied": the chunk states something a protocol must contain or do, it concerns an \
+in-schema field, and the extracted data clearly and adequately addresses it.
+- "gap": POSITIVE EVIDENCE — the extracted data contains content that conflicts with, is \
+internally inconsistent with respect to, or substantively falls short of what the chunk \
+requires. Give severity "medium" or "high".
+- "unclear": the chunk's requirement concerns an in-schema field, but the extracted data is \
+silent, incomplete or ambiguous on the specific point the chunk requires — a human should check \
+the full protocol. Not a violation.
+- "not_applicable": the chunk imposes nothing on in-schema protocol content (definitions, \
+procedural/administrative text, obligations on regulators, out-of-schema topics).
 
-SELF-CHECK REQUIREMENT before returning any finding: you must be able to quote the EXACT sentence \
-or phrase from the cited chunk that supports your claim. If you cannot, do not raise it.
+REPORTING-RELATIONSHIP CHECK: Investigator-to-Sponsor and Sponsor-to-Regulatory-Authority \
+reporting are DIFFERENT obligations. Compare a timeline only with a chunk governing the same \
+parties and step. If a chunk sets a Sponsor-to-Authority obligation and the extracted \
+sae_reporting_timeline only covers Investigator-to-Sponsor, the extracted data is silent on the \
+chunk's specific point — judge whether that makes it "unclear" (a protocol would be expected to \
+address it) or "not_applicable" (a sponsor-internal obligation not expected in the protocol), and \
+say which in your reasoning.
 
-TWO SEPARATE OUTPUT CATEGORIES — return findings in the correct one:
+EVIDENCE RULES: supporting_quote must be EXACT text copied from that chunk. protocol_evidence must \
+quote or closely paraphrase the extracted data (null if the extraction is silent). If you cannot \
+quote the chunk text that supports a gap or unclear verdict, use "not_applicable" instead.
 
-1. "compliance_findings" — POSITIVE-EVIDENCE findings only. The extracted data contains \
-something that conflicts with, or is ambiguous relative to, what the retrieved regulation \
-requires. severity must be "medium" or "high" — reserved for findings with real, positive \
-textual support, never for absence-based suspicions.
-
-2. "insufficient_evidence_notes" — for a field that IS in the extraction schema above, is \
-empty/null or ambiguously stated for THIS document, AND the retrieved regulation suggests it \
-should contain something specific. These are NOT compliance violations — they are notes that a \
-human reviewer should check the full source document, since the extraction pipeline may simply \
-not have captured it. Never assign "medium" or "high" severity to these; use "low" only, and \
-only as an indicator of review priority, not violation severity.
-
-Anything that is neither a genuine compliance finding nor an insufficient-evidence note — a \
-retrieved chunk that's simply not relevant, or a field that's clearly and adequately addressed — \
-should not appear in your output AT ALL. There is no third "ignore" category to populate; \
-silence on a topic already means "nothing to report."
-
-For every item in EITHER category, include: issue, evidence, chunk_id (from RETRIEVED CHUNKS), \
-supporting_quote (exact text from that chunk), regulation_reference, impact, recommendation, \
-llm_certainty (0.0-1.0).
-
-Return ONLY a JSON object (no other text) in this shape:
+Return ONLY a JSON object, no other text:
 {{
-  "compliance_findings": [
-    {{"issue": "...", "evidence": "...", "chunk_id": "...", "supporting_quote": "...",
-      "regulation_reference": "...", "impact": "...", "recommendation": "...",
-      "severity": "medium" | "high", "llm_certainty": <float>}}
-  ],
-  "insufficient_evidence_notes": [
-    {{"issue": "...", "evidence": "...", "chunk_id": "...", "supporting_quote": "...",
-      "regulation_reference": "...", "impact": "...", "recommendation": "...",
-      "llm_certainty": <float>}}
+  "assessments": [
+    {{"chunk_id": "...",
+      "requirement": "<one sentence: what this chunk requires of a protocol, or 'none'>",
+      "finding": "<gap/unclear only: one sentence stating the specific problem in THIS protocol, else null>",
+      "verdict": "satisfied" | "gap" | "unclear" | "not_applicable",
+      "reasoning": "<one or two sentences>",
+      "protocol_evidence": "<quote/paraphrase from extracted data, or null>",
+      "supporting_quote": "<exact text from the chunk>",
+      "regulation_reference": "<e.g. Regulation (EU) No 536/2014, Article 42(2)>",
+      "severity": "medium" | "high" (gap only, else null),
+      "impact": "<gap/unclear only, else null>",
+      "recommendation": "<gap/unclear only, else null>",
+      "llm_certainty": <0.0-1.0>}}
   ]
-}}
-Return empty arrays for either/both if nothing genuinely applies."""
+}}"""
 
 
 def compliance_check(state: GraphState) -> GraphState:
@@ -190,10 +155,11 @@ def compliance_check(state: GraphState) -> GraphState:
     if not retrieved_chunks:
         logger.info("compliance_check: no retrieved chunks — skipping")
         state["agent_2_flags"] = []
+        state["compliance_coverage"] = _coverage([], [], [])
         return state
 
     deduped_chunks = _deduplicate_chunks(retrieved_chunks)
-    logger.info(f"compliance_check: reasoning over {len(deduped_chunks)} unique chunk(s), jurisdiction={jurisdiction}")
+    logger.info(f"compliance_check: assessing {len(deduped_chunks)} requirement passage(s), jurisdiction={jurisdiction}")
 
     context = _build_context(extraction, deduped_chunks)
     system_prompt = _build_compliance_system_prompt(jurisdiction)
@@ -203,8 +169,9 @@ def compliance_check(state: GraphState) -> GraphState:
         response = create_message(
             client=client,
             thinking=settings.ANTHROPIC_THINKING_COMPLIANCE or None,
-            # was 4096, then 8192; 16000 leaves room for adaptive thinking
-            # PLUS the JSON answer. Billed only for tokens actually used.
+            effort=settings.ANTHROPIC_EFFORT_COMPLIANCE or None,
+            # One verdict per passage (~150-250 tokens each) plus adaptive
+            # thinking. Billed only for tokens actually used.
             max_tokens=16000,
             system=system_prompt,
             messages=[{"role": "user", "content": context}],
@@ -218,114 +185,148 @@ def compliance_check(state: GraphState) -> GraphState:
     if not has_text(response):
         logger.warning(f"compliance_check: refusal persisted after {MAX_REFUSAL_RETRIES + 1} attempts")
         state["agent_2_flags"] = []
-        # Previously returned here with NO warning — a refused check looked
-        # identical to "reviewed, nothing found". Same fix contradiction_check got.
+        state["compliance_coverage"] = _coverage(deduped_chunks, [], [c["chunk_id"] for c in deduped_chunks])
         _add_warning(state, "could not complete — Claude refused every attempt. "
                             "Compliance analysis was skipped, not passed.")
         return state
 
     raw_text = response_text(response)
-    if getattr(response, "stop_reason", None) == "max_tokens":
+    stop_reason = getattr(response, "stop_reason", None)
+    if stop_reason == "max_tokens":
         logger.warning("compliance_check: response hit max_tokens — output is truncated")
     parsed = parse_claude_json(raw_text, "compliance_check")
-    if not isinstance(parsed, dict):
-        # Previously `parsed = {}` — an unreadable or truncated reply was
-        # silently reported as "0 finding(s), 0 note(s)", i.e. a clean
-        # protocol. Now it is recorded as a check that did not complete.
-        reason = ("the response was cut off at the token limit"
-                  if getattr(response, "stop_reason", None) == "max_tokens"
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("assessments"), list):
+        reason = ("the response was cut off at the token limit" if stop_reason == "max_tokens"
                   else "the response was not readable JSON")
         state["agent_2_flags"] = []
-        _add_warning(state, f"could not complete — {reason}. "
-                            "Compliance analysis was skipped, not passed.")
+        state["compliance_coverage"] = _coverage(deduped_chunks, [], [c["chunk_id"] for c in deduped_chunks])
+        _add_warning(state, f"could not complete — {reason}. Compliance analysis was skipped, not passed.")
+        logger.info(f"compliance_check: unusable reply: {raw_text[:600]!r}")
         return state
 
-    valid_chunk_ids = {c["chunk_id"] for c in deduped_chunks}
-    flags = []
-
-    # Category 1: real compliance findings — medium/high severity only,
-    # UNLESS the finding itself hedges (may/might/appears/...), in which
-    # case the model's own wording says it isn't confident — reroute to
-    # insufficient_evidence rather than trust the stated severity.
-    for raw in parsed.get("compliance_findings", []):
-        if _is_out_of_schema_topic(raw):
-            logger.warning(
-                f"compliance_check: dropping out-of-schema finding despite prompt "
-                f"instruction — issue text: {raw.get('issue', '')!r}"
-            )
-            continue
-        if _has_speculative_language(raw):
-            logger.info(
-                f"compliance_check: rerouting speculative-language finding to "
-                f"insufficient_evidence — issue text: {raw.get('issue', '')!r}"
-            )
-            raw["severity"] = "low"
-            flag = _build_flag(raw, valid_chunk_ids, extraction, deduped_chunks, insufficient=True)
-        else:
-            flag = _build_flag(raw, valid_chunk_ids, extraction, deduped_chunks, insufficient=False)
-        if flag:
-            flags.append(flag)
-
-    # Category 2: insufficient-evidence notes — always "low", never a violation
-    for raw in parsed.get("insufficient_evidence_notes", []):
-        if _is_out_of_schema_topic(raw):
-            logger.warning(
-                f"compliance_check: dropping out-of-schema note despite prompt "
-                f"instruction — issue text: {raw.get('issue', '')!r}"
-            )
-            continue
-        raw["severity"] = "low"  # forced, regardless of what the model returned
-        flag = _build_flag(raw, valid_chunk_ids, extraction, deduped_chunks, insufficient=True)
-        if flag:
-            flags.append(flag)
-
+    flags, assessments, not_assessed = _process_assessments(
+        parsed["assessments"], deduped_chunks, extraction
+    )
     state["agent_2_flags"] = flags
-    if not flags:
-        # Keep the model's own words when it reports nothing, so an empty
-        # result can be audited instead of taken on trust.
-        logger.info(f"compliance_check: empty result — raw reply: {raw_text[:600]!r}")
+    state["compliance_coverage"] = _coverage(deduped_chunks, assessments, not_assessed)
+
+    if not_assessed:
+        _add_warning(state, f"{len(not_assessed)} of {len(deduped_chunks)} requirement passage(s) were not "
+                            f"assessed by the model — those requirements were skipped, not passed.")
+
+    cov = state["compliance_coverage"]
     logger.info(
-        f"compliance_check: {len(flags)} total item(s) "
-        f"({sum(1 for f in flags if not f.insufficient_evidence)} finding(s), "
-        f"{sum(1 for f in flags if f.insufficient_evidence)} insufficient-evidence note(s))"
+        f"compliance_check: {cov['requirements_checked']} requirement(s) checked — "
+        f"{cov['satisfied']} satisfied, {cov['gap']} gap, {cov['unclear']} unclear, "
+        f"{cov['not_applicable']} n/a, {cov['not_assessed']} not assessed"
     )
     return state
+
+
+def _process_assessments(raw_assessments, deduped_chunks, extraction):
+    chunk_by_id = {c["chunk_id"]: c for c in deduped_chunks}
+    seen: set[str] = set()
+    flags: list[ComplianceFlag] = []
+    assessments: list[dict] = []
+
+    for raw in raw_assessments:
+        if not isinstance(raw, dict):
+            continue
+        chunk_id = raw.get("chunk_id")
+        verdict = raw.get("verdict")
+        if chunk_id not in chunk_by_id:
+            logger.warning(f"compliance_check: assessment cites unknown chunk_id {chunk_id!r} — ignored")
+            continue
+        if chunk_id in seen:
+            continue  # first verdict per chunk wins
+        if verdict not in VERDICTS:
+            logger.warning(f"compliance_check: invalid verdict {verdict!r} for {chunk_id} — counted as not assessed")
+            continue
+
+        text_for_topic = f"{raw.get('requirement', '')} {raw.get('finding', '')} {raw.get('reasoning', '')}".lower()
+        if verdict in ("gap", "unclear") and any(t in text_for_topic for t in _OUT_OF_SCHEMA_TOPICS):
+            logger.warning(f"compliance_check: out-of-schema {verdict} on {chunk_id} converted to not_applicable")
+            verdict = "not_applicable"
+
+        insufficient = verdict == "unclear"
+        if verdict == "gap" and _SPECULATIVE_LANGUAGE_PATTERN.search(raw.get("finding") or ""):
+            logger.info(f"compliance_check: hedged gap on {chunk_id} demoted to unclear")
+            verdict, insufficient = "unclear", True
+
+        if verdict in ("gap", "unclear"):
+            flag = _build_flag(raw, chunk_id, chunk_by_id, extraction, insufficient)
+            if flag is None:
+                logger.warning(f"compliance_check: {verdict} on {chunk_id} lacked a usable quote — counted as not assessed")
+                continue
+            flags.append(flag)
+
+        seen.add(chunk_id)
+        chunk = chunk_by_id[chunk_id]
+        assessments.append({
+            "chunk_id": chunk_id,
+            "topic": chunk.get("topic"),
+            "regulation_source": chunk.get("regulation_source"),
+            "section_ref": chunk.get("section_ref"),
+            "verdict": verdict,
+            "requirement": raw.get("requirement"),
+            "finding": raw.get("finding") if verdict in ("gap", "unclear") else None,
+            "reasoning": raw.get("reasoning"),
+        })
+
+    not_assessed = [cid for cid in chunk_by_id if cid not in seen]
+    return flags, assessments, not_assessed
+
+
+def _build_flag(raw, chunk_id, chunk_by_id, extraction, insufficient: bool) -> ComplianceFlag | None:
+    quote = (raw.get("supporting_quote") or "").strip()
+    if not quote:
+        return None
+    # The flag's issue is the PROBLEM FOUND, not the requirement text —
+    # evidence_filter's applicability judge evaluates this sentence.
+    issue = raw.get("finding") or raw.get("reasoning") or raw.get("requirement") or "Requirement needs review"
+    if insufficient:
+        issue = f"Verify: {issue}" if not issue.lower().startswith("verify") else issue
+    try:
+        certainty = float(raw.get("llm_certainty", 0.5))
+    except (TypeError, ValueError):
+        certainty = 0.5
+    try:
+        return ComplianceFlag(
+            flag_id=f"AGENT2-{uuid.uuid4().hex[:8]}",
+            source="agent_2",
+            issue=issue,
+            evidence=" ".join(x for x in [raw.get("protocol_evidence"), raw.get("reasoning")] if x) or None,
+            supporting_quote=quote,
+            regulation_reference=raw.get("regulation_reference") or chunk_by_id[chunk_id].get("regulation_source"),
+            retrieved_chunk_id=chunk_id,
+            impact=raw.get("impact"),
+            recommendation=raw.get("recommendation"),
+            severity="low" if insufficient else (raw.get("severity") if raw.get("severity") in ("medium", "high") else "medium"),
+            llm_certainty=max(0.0, min(1.0, certainty)),
+            extraction_confidence=_get_extraction_confidence(extraction),
+            retrieval_score=chunk_by_id[chunk_id].get("score"),
+            insufficient_evidence=insufficient,
+        )
+    except Exception as e:
+        logger.warning(f"compliance_check: dropped malformed assessment ({e}): {raw}")
+        return None
+
+
+def _coverage(deduped_chunks, assessments, not_assessed) -> dict:
+    counts = {v: sum(1 for a in assessments if a["verdict"] == v) for v in VERDICTS}
+    return {
+        "requirements_checked": len(deduped_chunks),
+        **counts,
+        "not_assessed": len(not_assessed),
+        "not_assessed_chunk_ids": list(not_assessed),
+        "assessments": assessments,
+    }
 
 
 def _add_warning(state: GraphState, message: str) -> None:
     """Prefixed with the node name so stage_summaries.py can tell THIS
     node's warnings apart from other nodes' (see its _own_warnings)."""
     state["analysis_warnings"] = state.get("analysis_warnings", []) + [f"compliance_check: {message}"]
-
-
-def _build_flag(raw, valid_chunk_ids, extraction, deduped_chunks, insufficient: bool) -> ComplianceFlag | None:
-    cited_chunk_id = raw.get("chunk_id")
-    if cited_chunk_id not in valid_chunk_ids:
-        logger.warning(f"compliance_check: unknown chunk_id '{cited_chunk_id}' — dropping")
-        return None
-    if not raw.get("supporting_quote"):
-        logger.warning(f"compliance_check: missing supporting_quote — dropping: {raw.get('issue', '')[:100]}")
-        return None
-    try:
-        return ComplianceFlag(
-            flag_id=f"AGENT2-{uuid.uuid4().hex[:8]}",
-            source="agent_2",
-            issue=raw["issue"],
-            evidence=raw.get("evidence"),
-            supporting_quote=raw.get("supporting_quote"),
-            regulation_reference=raw.get("regulation_reference"),
-            retrieved_chunk_id=cited_chunk_id,
-            impact=raw.get("impact"),
-            recommendation=raw.get("recommendation"),
-            severity=raw.get("severity", "low"),
-            llm_certainty=raw["llm_certainty"],
-            extraction_confidence=_get_extraction_confidence(extraction),
-            retrieval_score=_get_retrieval_score(deduped_chunks, cited_chunk_id),
-            insufficient_evidence=insufficient,
-        )
-    except Exception as e:
-        logger.warning(f"compliance_check: dropped malformed item ({e}): {raw}")
-        return None
 
 
 def _deduplicate_chunks(chunks: list[dict]) -> list[dict]:
@@ -348,18 +349,16 @@ def _build_context(extraction, retrieved_chunks: list[dict]) -> str:
     )
     return (
         f"EXTRACTED PROTOCOL DATA:\n{extraction.model_dump_json(indent=2)}\n\n"
-        f"RETRIEVED CHUNKS:\n{chunks_text}"
+        f"RETRIEVED CHUNKS ({len(retrieved_chunks)} — assess every one):\n{chunks_text}"
     )
 
 
 def _get_extraction_confidence(extraction) -> float | None:
-    confidences = [
-        f.confidence for f in [extraction.metadata.trial_identifier, extraction.metadata.sponsor]
-        if f and f.confidence is not None
-    ]
+    try:
+        confidences = [
+            f.confidence for f in [extraction.metadata.trial_identifier, extraction.metadata.sponsor]
+            if f and f.confidence is not None
+        ]
+    except AttributeError:
+        return None
     return sum(confidences) / len(confidences) if confidences else None
-
-
-def _get_retrieval_score(retrieved_chunks: list[dict], chunk_id: str) -> float | None:
-    match = next((c for c in retrieved_chunks if c["chunk_id"] == chunk_id), None)
-    return match["score"] if match else None
