@@ -31,6 +31,9 @@ class Settings:
     # output; typically a few cents per run). Try it with
     # scripts/rerun_compliance.py before setting it here.
     ANTHROPIC_THINKING_COMPLIANCE: str = os.environ.get("ANTHROPIC_THINKING_COMPLIANCE", "")
+    # Reasoning effort for compliance_check only. "high" stops adaptive
+    # thinking from skimming a 17-passage assessment. Empty = global/API default.
+    ANTHROPIC_EFFORT_COMPLIANCE: str = os.environ.get("ANTHROPIC_EFFORT_COMPLIANCE", "high")
     # Optional: "low" | "medium" | "high". Empty = API default.
     ANTHROPIC_EFFORT: str = os.environ.get("ANTHROPIC_EFFORT", "")
     # Comma-separated browser origins allowed to call the API directly.
