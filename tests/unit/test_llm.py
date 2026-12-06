@@ -71,3 +71,13 @@ def test_create_message_can_omit_thinking_and_set_effort(monkeypatch):
     llm.create_message(client=fake, max_tokens=10, messages=[])
 
     assert fake.messages.kwargs["extra_body"] == {"output_config": {"effort": "medium"}}
+
+
+def test_per_call_thinking_override(monkeypatch):
+    monkeypatch.setattr(settings, "ANTHROPIC_THINKING", "between_tools")
+    monkeypatch.setattr(settings, "ANTHROPIC_EFFORT", "")
+    fake = SimpleNamespace(messages=_FakeMessages())
+
+    llm.create_message(client=fake, thinking="adaptive", max_tokens=10, messages=[])
+
+    assert fake.messages.kwargs["extra_body"] == {"thinking": {"type": "adaptive"}}
