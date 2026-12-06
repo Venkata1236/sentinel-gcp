@@ -28,6 +28,8 @@ import re
 
 from anthropic import Anthropic
 
+from sentinel_gcp.llm import create_message, response_text, has_text
+
 from sentinel_gcp.graph.state import GraphState
 from sentinel_gcp.config import settings
 from sentinel_gcp.utils.json_parsing import parse_claude_json
@@ -121,16 +123,16 @@ def extract_discovery(state: GraphState) -> GraphState:
 
 
 def _call_discovery(context: str) -> dict:
-    response = client.messages.create(
-        model="claude-sonnet-4-5",
+    response = create_message(
+        client=client,
         max_tokens=1024,
         system=DISCOVERY_SYSTEM_PROMPT,
         messages=[{"role": "user", "content": context}],
     )
-    if not response.content:
+    if not has_text(response):
         logger.warning(f"extract_discovery: Claude returned empty content, stop_reason={response.stop_reason}")
         return _empty_label_map()
-    raw_text = response.content[0].text
+    raw_text = response_text(response)
     result = parse_claude_json(raw_text, "extract_discovery")
     return result if result is not None else _empty_label_map()
 
