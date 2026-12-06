@@ -60,8 +60,33 @@ export const liveClient = {
 
 let fixture = null;
 async function loadFixture() {
-  if (!fixture) fixture = await json(await fetch("./replay.json", { cache: "no-store" }));
+  if (!fixture) fixture = normalizeFixture(await json(await fetch("./replay.json", { cache: "no-store" })));
   return fixture;
+}
+
+// A fixture exported from a finished run (or fetched from GET /report) has
+// the report but no review-stage snapshot. Rebuild the paused review from
+// the report so the player can replay stages 1–11, pause for sign-off and
+// then show the report — the same flow as a live run.
+function normalizeFixture(f) {
+  if (f.review || !f.report) return f;
+  const r = f.report;
+  const history = Object.fromEntries(
+    Object.entries(r.stage_history || {}).filter(([n]) => Number(n) <= 12)
+  );
+  return {
+    ...f,
+    review: {
+      run_id: r.run_id,
+      status: "PAUSED",
+      trial_identifier: r.trial_identifier,
+      jurisdiction: r.jurisdiction,
+      flags: (r.flags || []).map(({ human_decision, ...flag }) => flag),
+      contradictions: r.contradictions || [],
+      compliance_coverage: r.compliance_coverage || null,
+      stage_history: history,
+    },
+  };
 }
 
 export const replayClient = {
