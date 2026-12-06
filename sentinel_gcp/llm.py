@@ -26,13 +26,16 @@ those parameter names yet.
 from sentinel_gcp.config import settings
 
 
-def create_message(client, **kwargs):
+def create_message(client, thinking: str | None = None, **kwargs):
     """Drop-in replacement for client.messages.create(...). Callers pass
-    everything except `model`, which comes from settings."""
+    everything except `model`, which comes from settings. `thinking`
+    overrides ANTHROPIC_THINKING for this one call (e.g. compliance_check,
+    the pipeline's one genuine judgment step, can run with "adaptive")."""
     extra_body = dict(kwargs.pop("extra_body", None) or {})
 
-    if settings.ANTHROPIC_THINKING:
-        extra_body.setdefault("thinking", {"type": settings.ANTHROPIC_THINKING})
+    thinking_mode = thinking or settings.ANTHROPIC_THINKING
+    if thinking_mode:
+        extra_body.setdefault("thinking", {"type": thinking_mode})
     if settings.ANTHROPIC_EFFORT:
         extra_body.setdefault("output_config", {"effort": settings.ANTHROPIC_EFFORT})
 
