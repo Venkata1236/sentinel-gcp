@@ -1,569 +1,372 @@
-import { useState, useRef, useCallback, useEffect } from "react";
-import { Upload, FileText, CheckCircle2, XCircle, AlertTriangle, ChevronRight, Loader2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { FileText, History, LoaderCircle, Printer, Download, RotateCcw, TriangleAlert, Upload } from "lucide-react";
+import { liveClient, replayClient } from "./api.js";
+import { downloadJson, summarize } from "./lib.js";
+import Tracker from "./components/Tracker.jsx";
+import SummaryBand from "./components/SummaryBand.jsx";
+import GapViewer from "./components/GapViewer.jsx";
 
-// Configurable at build time via VITE_API_HOST (see .env in frontend/,
-// not committed — Vite requires the VITE_ prefix to expose an env var to
-// client code). Falls back to localhost for local dev. Hardcoding this
-// would have broken the moment the frontend was deployed anywhere other
-// than the same machine as the backend — a deployed visitor's browser
-// would try to reach THEIR OWN localhost:8000, not your server.
-const API_HOST = import.meta.env.VITE_API_HOST || "http://localhost:8000";
+// status: null (start) | PENDING | RUNNING | PAUSED | COMPLETED | FAILED
+export default function App() {
+  const startInReplay = new URLSearchParams(location.search).has("replay");
+  const [mode, setMode] = useState(startInReplay ? "replay" : "live");
+  const client = mode === "replay" ? replayClient : liveClient;
 
-// Matches backend graph/stage_summaries.py STAGE_META exactly — keep in sync.
-const STAGES = [
-  { num: 1, label: "Parse PDF" },
-  { num: 2, label: "Discovery" },
-  { num: 3, label: "Structured Extraction" },
-  { num: 4, label: "Schema Validation" },
-  { num: 5, label: "Contradiction Check" },
-  { num: 6, label: "Jurisdiction" },
-  { num: 7, label: "Rule Engine" },
-  { num: 8, label: "Regulatory Retrieval" },
-  { num: 9, label: "Compliance Analysis" },
-  { num: 10, label: "Evidence Verification" },
-  { num: 11, label: "Deep Contradiction Check" },
-  { num: 12, label: "Human Review" },
-  { num: 13, label: "Record Feedback" },
-  { num: 14, label: "Report Generation" },
-];
-
-const SEVERITY_STYLE = {
-  high: { bg: "#FBEAE9", fg: "#B3261E", label: "HIGH" },
-  medium: { bg: "#FBF3E0", fg: "#9A6700", label: "MEDIUM" },
-  low: { bg: "#EEF0F3", fg: "#5B6472", label: "LOW" },
-};
-
-function flagVisual(flag) {
-  if (flag.insufficient_evidence) return { bg: "#EEF0F3", fg: "#5B6472", label: "NOTE" };
-  return SEVERITY_STYLE[flag.severity] || SEVERITY_STYLE.low;
-}
-
-function Mono({ children, style }) {
-  return (
-    <span style={{ fontFamily: "ui-monospace, SFMono-Regular, 'Cascadia Code', Menlo, monospace", ...style }}>
-      {children}
-    </span>
-  );
-}
-
-function StatusDot({ state }) {
-  const color = state === "done" ? "#1B7A4A" : state === "active" ? "#0B7285" : state === "error" ? "#B3261E" : "#C9CED6";
-  return (
-    <span style={{ position: "relative", display: "inline-flex", width: 10, height: 10, flexShrink: 0 }}>
-      <span style={{ width: 10, height: 10, borderRadius: "50%", background: color, display: "block" }} />
-      {state === "active" && (
-        <span style={{ position: "absolute", inset: 0, borderRadius: "50%", background: color, animation: "sentinel-pulse 1.4s ease-out infinite" }} />
-      )}
-    </span>
-  );
-}
-
-// stageEvents: { [stageNum]: { summary: string } } — populated live from SSE.
-function PipelineLedger({ stageEvents, status }) {
-  const completedNums = Object.keys(stageEvents).map(Number);
-  const maxCompleted = completedNums.length ? Math.max(...completedNums) : 0;
-
-  return (
-    <div style={{ borderLeft: "2px solid #E3E7EC", marginLeft: 5, paddingLeft: 24 }}>
-      {STAGES.map((s) => {
-        const done = !!stageEvents[s.num];
-        const isNext = !done && s.num === maxCompleted + 1 && (status === "RUNNING" || status === "PENDING");
-        const state = done ? "done" : isNext ? "active" : "pending";
-
-        return (
-          <div key={s.num} style={{ position: "relative", paddingBottom: 20, display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
-            <span style={{ position: "absolute", left: -29, top: 4 }}>
-              <StatusDot state={state} />
-            </span>
-            <Mono style={{ fontSize: 11, letterSpacing: "0.06em", color: state === "pending" ? "#B7BDC6" : "#14213D", fontWeight: state === "active" ? 700 : 500 }}>
-              {String(s.num).padStart(2, "0")}·{s.label.toUpperCase()}
-            </Mono>
-            {done && (
-              <span style={{ fontSize: 12, color: "#5B6472" }}>{stageEvents[s.num].summary}</span>
-            )}
-            {isNext && (
-              <span style={{ fontSize: 11, color: "#0B7285", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                <Loader2 size={11} style={{ animation: "sentinel-spin 1s linear infinite" }} /> in progress
-              </span>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function FlagCard({ flag, decision, comment, onDecision, onComment, readOnly }) {
-  const visual = flagVisual(flag);
-  return (
-    <div style={{ border: "1px solid #E3E7EC", borderRadius: 6, background: "#fff", overflow: "hidden" }}>
-      <div style={{ padding: "16px 18px", borderBottom: "1px solid #F0F2F4" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-          <span style={{ background: visual.bg, color: visual.fg, fontSize: 10.5, fontWeight: 700, letterSpacing: "0.06em", padding: "3px 8px", borderRadius: 3 }}>
-            {visual.label}
-          </span>
-          <Mono style={{ fontSize: 10.5, color: "#9AA1AC" }}>{flag.flag_id}</Mono>
-        </div>
-        <p style={{ margin: 0, fontSize: 14.5, color: "#14213D", fontWeight: 600, lineHeight: 1.4 }}>{flag.issue}</p>
-      </div>
-
-      <div style={{ padding: "14px 18px", display: "flex", flexDirection: "column", gap: 10 }}>
-        {flag.regulation_reference && (
-          <div>
-            <div style={{ fontSize: 10.5, color: "#9AA1AC", fontWeight: 600, letterSpacing: "0.05em", marginBottom: 3 }}>REGULATORY BASIS</div>
-            <Mono style={{ fontSize: 12, color: "#14213D" }}>{flag.regulation_reference}</Mono>
-          </div>
-        )}
-        {flag.supporting_quote && (
-          <div style={{ borderLeft: "3px solid #E3E7EC", paddingLeft: 10 }}>
-            <div style={{ fontSize: 10.5, color: "#9AA1AC", fontWeight: 600, letterSpacing: "0.05em", marginBottom: 3 }}>CITED TEXT</div>
-            <p style={{ margin: 0, fontSize: 12.5, color: "#4A5261", fontStyle: "italic", lineHeight: 1.5 }}>&ldquo;{flag.supporting_quote}&rdquo;</p>
-          </div>
-        )}
-        {flag.recommendation && (
-          <div>
-            <div style={{ fontSize: 10.5, color: "#9AA1AC", fontWeight: 600, letterSpacing: "0.05em", marginBottom: 3 }}>RECOMMENDATION</div>
-            <p style={{ margin: 0, fontSize: 13, color: "#3A414D", lineHeight: 1.5 }}>{flag.recommendation}</p>
-          </div>
-        )}
-        <div style={{ display: "flex", gap: 14, fontSize: 11, color: "#9AA1AC", paddingTop: 2 }}>
-          {flag.llm_certainty != null && <Mono>certainty {flag.llm_certainty.toFixed(2)}</Mono>}
-          {flag.retrieval_score != null && <Mono>retrieval {flag.retrieval_score.toFixed(2)}</Mono>}
-        </div>
-      </div>
-
-      {!readOnly && (
-        <div style={{ padding: "12px 18px", background: "#FAFBFC", borderTop: "1px solid #F0F2F4", display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button
-              onClick={() => onDecision(flag.flag_id, "approve")}
-              style={{
-                flex: 1, padding: "8px 12px", borderRadius: 5, border: "1px solid " + (decision === "approve" ? "#1B7A4A" : "#D8DCE2"),
-                background: decision === "approve" ? "#1B7A4A" : "#fff", color: decision === "approve" ? "#fff" : "#3A414D",
-                fontSize: 12.5, fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-              }}
-            >
-              <CheckCircle2 size={14} /> Approve
-            </button>
-            <button
-              onClick={() => onDecision(flag.flag_id, "reject")}
-              style={{
-                flex: 1, padding: "8px 12px", borderRadius: 5, border: "1px solid " + (decision === "reject" ? "#B3261E" : "#D8DCE2"),
-                background: decision === "reject" ? "#B3261E" : "#fff", color: decision === "reject" ? "#fff" : "#3A414D",
-                fontSize: 12.5, fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-              }}
-            >
-              <XCircle size={14} /> Reject
-            </button>
-          </div>
-          <textarea
-            placeholder="Optional comment..."
-            value={comment || ""}
-            onChange={(e) => onComment(flag.flag_id, e.target.value)}
-            style={{ width: "100%", boxSizing: "border-box", fontSize: 12.5, padding: "8px 10px", borderRadius: 5, border: "1px solid #D8DCE2", resize: "vertical", minHeight: 34, fontFamily: "inherit" }}
-          />
-        </div>
-      )}
-      {readOnly && flag.human_decision && flag.human_decision !== "not_reviewed" && (
-        <div style={{ padding: "10px 18px", background: "#FAFBFC", borderTop: "1px solid #F0F2F4" }}>
-          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.05em", color: flag.human_decision === "approve" ? "#1B7A4A" : "#B3261E" }}>
-            {flag.human_decision === "approve" ? "✓ APPROVED BY REVIEWER" : "✕ REJECTED BY REVIEWER"}
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export default function SentinelGCP() {
-  const [file, setFile] = useState(null);
-  const [dragOver, setDragOver] = useState(false);
+  const [engine, setEngine] = useState({ state: "checking" });
   const [runId, setRunId] = useState(null);
-  const [runStatus, setRunStatus] = useState(null); // PENDING | RUNNING | PAUSED | COMPLETED | FAILED
-  const [stageEvents, setStageEvents] = useState({}); // { [stageNum]: {label, summary} }
-  const [pausedData, setPausedData] = useState(null);
+  const [status, setStatus] = useState(null);
+  const [stageEvents, setStageEvents] = useState({});
+  const [review, setReview] = useState(null);
   const [report, setReport] = useState(null);
   const [failDetail, setFailDetail] = useState(null);
   const [decisions, setDecisions] = useState({});
   const [comments, setComments] = useState({});
-  const [submitting, setSubmitting] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState(null);
-  const [resumeExistingId, setResumeExistingId] = useState("");
-  const fileInputRef = useRef(null);
-  const esRef = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [file, setFile] = useState(null);
+  const [existingId, setExistingId] = useState("");
+  const [baselineHours, setBaselineHours] = useState(0);
+  const [startedAt, setStartedAt] = useState(null);
+  const [finishedAt, setFinishedAt] = useState(null);
+  const [now, setNow] = useState(Date.now());
+  const stopStream = useRef(null);
 
-  const fetchPaused = useCallback(async (id) => {
-    const res = await fetch(`${API_HOST}/review/${id}`);
-    const data = await res.json();
-    setPausedData(data);
-    if (data.stage_history) setStageEvents((prev) => ({ ...prev, ...data.stage_history }));
-  }, []);
-
-  const fetchReport = useCallback(async (id) => {
-    const res = await fetch(`${API_HOST}/report/${id}`);
-    const data = await res.json();
-    setReport(data);
-    if (data.stage_history) setStageEvents((prev) => ({ ...prev, ...data.stage_history }));
-  }, []);
-
-  // No existing way to get the browser to look at a run that was
-  // started earlier (a previous upload, a run left paused) — the only
-  // path into a run was a fresh /analyze POST, forcing a full re-upload
-  // and re-processing (real API cost) just to check on or resume
-  // something that might already be sitting there for free. Tries
-  // paused first (cheapest, most common case), then completed, then
-  // falls back to assuming it's still actively running.
-  const loadExistingRun = async () => {
-    const id = resumeExistingId.trim();
-    if (!id) return;
-    setError(null);
-    setRunId(id);
-    try {
-      const pausedRes = await fetch(`${API_HOST}/review/${id}`);
-      if (pausedRes.ok) {
-        const data = await pausedRes.json();
-        // GET /review returns 200 OK even when the run is already
-        // COMPLETED (just with an empty flags list and a pointer to
-        // GET /report) — checking res.ok alone would have wrongly
-        // treated a completed run as paused and never reached the
-        // report fetch below. Must check the actual status field.
-        if (data.status === "PAUSED") {
-          setPausedData(data);
-          if (data.stage_history) setStageEvents(data.stage_history);
-          setRunStatus("PAUSED");
-          return;
-        }
-      }
-      const reportRes = await fetch(`${API_HOST}/report/${id}`);
-      if (reportRes.ok) {
-        const data = await reportRes.json();
-        setReport(data);
-        if (data.stage_history) setStageEvents(data.stage_history);
-        setRunStatus("COMPLETED");
-        return;
-      }
-      setRunStatus("RUNNING");
-      connectStream(id);
-    } catch (e) {
-      setError(`Could not load run ${id}: ${e.message}`);
-      setRunId(null);
-    }
-  };
-
-  const connectStream = useCallback((id) => {
-    if (esRef.current) esRef.current.close();
-    const es = new EventSource(`${API_HOST}/runs/${id}/events`);
-    esRef.current = es;
-
-    es.onmessage = (msg) => {
-      const event = JSON.parse(msg.data);
-      if (event.type === "stage_completed") {
-        setStageEvents((prev) => ({ ...prev, [event.stage]: { label: event.label, summary: event.summary } }));
-      } else if (event.type === "run_paused") {
-        setRunStatus("PAUSED");
-        fetchPaused(id);
-        es.close();
-      } else if (event.type === "run_completed") {
-        setRunStatus("COMPLETED");
-        fetchReport(id);
-        es.close();
-      } else if (event.type === "run_failed") {
-        setRunStatus("FAILED");
-        setFailDetail(event.detail || "No detail available.");
-        es.close();
-      }
-    };
-
-    es.onerror = () => {
-      // EventSource auto-reconnects by default; if the run already
-      // reached a terminal state server-side, the reconnect will get
-      // the "already_terminal" event and close cleanly. If the server
-      // itself is down, surface that rather than retrying silently forever.
-      setError(`Lost connection to ${API_HOST} — is the server still running?`);
-    };
-  }, [fetchPaused, fetchReport]);
-
+  // Engine status — polled so the presenter sees trouble before the client does.
   useEffect(() => {
-    if (runId) {
-      setRunStatus("RUNNING");
-      connectStream(runId);
-    }
-    return () => { if (esRef.current) esRef.current.close(); };
-  }, [runId, connectStream]);
-
-  const handleUpload = async () => {
-    if (!file || uploading) return; // re-entrancy guard — this is what was
-    // missing before: nothing stopped a double-click (or any repeat call
-    // while the first POST /analyze was still in flight) from firing a
-    // second upload of the same file. Confirmed in real testing: two
-    // run_ids parsing the same 137-page document simultaneously,
-    // overwhelming the server.
-    setUploading(true);
-    setError(null);
-    const formData = new FormData();
-    formData.append("file", file);
-    try {
-      const res = await fetch(`${API_HOST}/analyze`, { method: "POST", body: formData });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.detail ? JSON.stringify(body.detail) : `HTTP ${res.status}`);
-      }
-      const data = await res.json();
-      setRunId(data.run_id);
-    } catch (e) {
-      setError(`Upload failed: ${e.message}. Confirm ${API_HOST} is running and CORS is enabled.`);
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const submitReview = async () => {
-    setSubmitting(true);
-    setError(null);
-    // Dropped the SSE-reconnect approach entirely — even connecting
-    // BEFORE the fetch (last turn's attempt) still raced against a real
-    // network handshake: opening an EventSource doesn't guarantee the
-    // server has registered that listener before record_feedback and
-    // generate_report (both sub-second, no LLM calls) fire their events.
-    // Confirmed via real testing: still lost events with that fix in
-    // place. POST /review already blocks synchronously until the run is
-    // fully COMPLETED before it returns — so there's no need to race
-    // anything. Just fetch the report directly once the POST resolves,
-    // using build_stage_history's checkpoint reconstruction (reliable,
-    // not timing-dependent) instead of live events for this transition.
-    const payload = {
-      decisions: Object.entries(decisions).map(([flag_id, decision]) => ({ flag_id, decision, comment: comments[flag_id] || null })),
+    let alive = true;
+    const check = () =>
+      client
+        .health()
+        .then((h) => alive && setEngine({ state: "online", model: h.model, label: h.label }))
+        .catch(() => alive && setEngine({ state: "offline" }));
+    check();
+    const t = setInterval(check, 20000);
+    return () => {
+      alive = false;
+      clearInterval(t);
     };
+  }, [client]);
+
+  // Ticking clock only while a run is in flight.
+  useEffect(() => {
+    if (status !== "RUNNING" && status !== "PENDING") return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [status]);
+
+  const elapsed = startedAt ? ((finishedAt || now) - startedAt) / 1000 : null;
+
+  const reset = useCallback(() => {
+    stopStream.current?.();
+    setRunId(null); setStatus(null); setStageEvents({}); setReview(null); setReport(null);
+    setFailDetail(null); setDecisions({}); setComments({}); setError(null); setFile(null);
+    setStartedAt(null); setFinishedAt(null);
+  }, []);
+
+  const switchMode = (m) => {
+    if (m === mode) return;
+    reset();
+    setMode(m);
+  };
+
+  const mergeHistory = (h) => h && setStageEvents((prev) => ({ ...prev, ...h }));
+
+  const follow = useCallback(
+    (id, c) => {
+      stopStream.current?.();
+      stopStream.current = c.stream(
+        id,
+        async (ev) => {
+          if (ev.type === "stage_completed") {
+            setStageEvents((p) => ({ ...p, [ev.stage]: { label: ev.label, summary: ev.summary } }));
+          } else if (ev.type === "run_paused") {
+            setFinishedAt(Date.now());
+            const r = await c.getReview(id);
+            setReview(r); mergeHistory(r.stage_history); setStatus("PAUSED");
+          } else if (ev.type === "run_completed") {
+            const r = await c.getReport(id);
+            setReport(r); mergeHistory(r.stage_history); setStatus("COMPLETED");
+          } else if (ev.type === "run_failed") {
+            setFinishedAt(Date.now());
+            setFailDetail(ev.detail || "The pipeline stopped without a detail message."); setStatus("FAILED");
+          }
+        },
+        () => setError("Lost the live connection to the engine. It may still be running; reload this run by its ID to check.")
+      );
+    },
+    []
+  );
+
+  const start = async () => {
+    if (busy || (!file && mode === "live")) return;
+    setBusy(true); setError(null);
     try {
-      const res = await fetch(`${API_HOST}/review/${runId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.detail ? JSON.stringify(body.detail) : `HTTP ${res.status}`);
-      }
-      setPausedData(null);
-      await fetchReport(runId);
-      setRunStatus("COMPLETED");
+      const { run_id } = await client.analyze(file);
+      setRunId(run_id); setStatus("RUNNING"); setStartedAt(Date.now()); setFinishedAt(null);
+      follow(run_id, client);
     } catch (e) {
-      setError(`Review submission failed: ${e.message}`);
+      setError(`Couldn't start the analysis: ${e.message}`);
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
   };
 
-  const reset = () => {
-    if (esRef.current) esRef.current.close();
-    setFile(null); setRunId(null); setRunStatus(null); setStageEvents({});
-    setPausedData(null); setReport(null); setFailDetail(null);
-    setDecisions({}); setComments({}); setError(null);
+  const openExisting = async () => {
+    const id = existingId.trim();
+    if (!id) return;
+    setBusy(true); setError(null);
+    try {
+      const r = await client.getReview(id);
+      setRunId(id);
+      if (r.status === "PAUSED") {
+        setReview(r); mergeHistory(r.stage_history); setStatus("PAUSED");
+      } else if (r.status === "COMPLETED") {
+        const rep = await client.getReport(id);
+        setReport(rep); mergeHistory(rep.stage_history); setStatus("COMPLETED");
+      } else if (r.status === "FAILED") {
+        setFailDetail(r.detail); setStatus("FAILED");
+      } else {
+        setStatus("RUNNING"); follow(id, client);
+      }
+    } catch (e) {
+      setError(`Couldn't open run ${id}: ${e.message}`);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  // Zero flags means there's nothing TO decide — that's vacuously
-  // "all decided," not a permanently blocked state. The previous
-  // `length > 0 && ...` made this button un-clickable forever on any
-  // clean run, since `0 > 0` is always false. Confirmed via real
-  // testing: a genuinely clean OEV-125 run reached this screen and the
-  // button never activated no matter what was clicked.
-  const flagCount = pausedData?.flags?.length ?? 0;
-  const allDecided = flagCount === 0 || pausedData.flags.every((f) => decisions[f.flag_id]);
+  const signOff = async () => {
+    setBusy(true); setError(null);
+    try {
+      const payload = Object.entries(decisions).map(([flag_id, decision]) => ({ flag_id, decision, comment: comments[flag_id] || null }));
+      const rep = await client.submitReview(runId, payload);
+      setReport(rep); mergeHistory(rep.stage_history); setStatus("COMPLETED");
+    } catch (e) {
+      setError(`Sign-off didn't go through: ${e.message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const flags = review?.flags || [];
+  const undecided = flags.filter((f) => !decisions[f.flag_id]).length;
+  const summary = summarize({ review, report, decisions });
+  const subject = report || review;
 
   return (
-    <div style={{ minHeight: "100vh", background: "#F7F8FA", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif", color: "#14213D" }}>
-      <style>{`
-        @keyframes sentinel-pulse { 0% { transform: scale(1); opacity: 0.6; } 100% { transform: scale(2.4); opacity: 0; } }
-        @keyframes sentinel-spin { to { transform: rotate(360deg); } }
-        * { box-sizing: border-box; }
-      `}</style>
-
-      <header style={{ borderBottom: "1px solid #E3E7EC", background: "#fff" }}>
-        <div style={{ maxWidth: 900, margin: "0 auto", padding: "20px 24px", display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-            <Mono style={{ fontSize: 17, fontWeight: 700, letterSpacing: "-0.01em" }}>SENTINEL·GCP</Mono>
-            <span style={{ fontSize: 12, color: "#9AA1AC" }}>Clinical Trial Protocol Compliance Analysis</span>
+    <div className="app">
+      <header className="top">
+        <div className="top__brand">
+          <span className="wordmark">Sentinel</span>
+          <span className="top__tag">Protocol compliance review</span>
+        </div>
+        <div className="top__right">
+          <div className="mode" role="group" aria-label="Data source">
+            <button className={mode === "live" ? "is-on" : ""} aria-pressed={mode === "live"} onClick={() => switchMode("live")}>Live engine</button>
+            <button className={mode === "replay" ? "is-on" : ""} aria-pressed={mode === "replay"} onClick={() => switchMode("replay")}>Recorded run</button>
           </div>
-          {runId && (
-            <button onClick={reset} style={{ fontSize: 12, color: "#0B7285", background: "none", border: "none", cursor: "pointer", fontWeight: 600 }}>
-              ← New analysis
-            </button>
-          )}
+          <span className={`engine engine--${mode === "replay" ? "replay" : engine.state}`}>
+            {mode === "replay" ? "Replaying a recorded run" : engine.state === "online" ? `Engine online${engine.model ? ` · ${engine.model}` : ""}` : engine.state === "offline" ? "Engine offline" : "Checking engine…"}
+          </span>
         </div>
       </header>
 
-      <main style={{ maxWidth: 900, margin: "0 auto", padding: "40px 24px 80px" }}>
+      <main className="main">
         {error && (
-          <div style={{ background: "#FBEAE9", border: "1px solid #F0C4C1", borderRadius: 6, padding: "12px 16px", marginBottom: 24, fontSize: 13, color: "#8A1E17", display: "flex", gap: 10, alignItems: "start" }}>
-            <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-            <span>{error}</span>
+          <div className="alert" role="alert">
+            <TriangleAlert size={16} /> <span>{error}</span>
           </div>
         )}
 
-        {!runId && (
-          <div>
-            <h1 style={{ fontSize: 22, fontWeight: 700, marginBottom: 6 }}>Analyze a protocol</h1>
-            <p style={{ fontSize: 14, color: "#5B6472", marginBottom: 28, lineHeight: 1.5 }}>
-              Upload a clinical trial protocol PDF. Sentinel-GCP checks it against deterministic
-              rules and retrieved FDA / EMA / ICH-GCP regulatory text, with every AI-generated
-              finding independently verified for groundedness and applicability before it reaches you.
+        {!status && (
+          <section className="start">
+            <h1 className="start__title">Check a protocol against FDA, EMA and ICH-GCP before it goes out.</h1>
+            <p className="start__lede">
+              Fixed rules run first, without AI. Every AI finding must cite regulatory text that was actually retrieved, or it is
+              dropped. Nothing counts as reviewed until a named person signs off.
             </p>
-            <div
-              onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]); }}
-              onClick={() => fileInputRef.current?.click()}
-              style={{ border: `2px dashed ${dragOver ? "#0B7285" : "#D8DCE2"}`, borderRadius: 8, padding: "48px 24px", textAlign: "center", cursor: "pointer", background: dragOver ? "#EFF7F8" : "#fff", transition: "all 0.15s" }}
-            >
-              <input ref={fileInputRef} type="file" accept=".pdf" style={{ display: "none" }} onChange={(e) => setFile(e.target.files[0])} />
-              {file ? (
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
-                  <FileText size={20} color="#0B7285" />
-                  <span style={{ fontSize: 14, fontWeight: 600 }}>{file.name}</span>
-                </div>
-              ) : (
-                <div>
-                  <Upload size={22} color="#9AA1AC" style={{ marginBottom: 10 }} />
-                  <p style={{ margin: 0, fontSize: 13.5, color: "#5B6472" }}>Drop a protocol PDF here, or click to browse</p>
-                </div>
-              )}
-            </div>
-            <button
-              onClick={handleUpload}
-              disabled={!file || uploading}
-              style={{ marginTop: 20, width: "100%", padding: "12px", borderRadius: 6, border: "none", background: file && !uploading ? "#0B7285" : "#E3E7EC", color: file && !uploading ? "#fff" : "#9AA1AC", fontSize: 14, fontWeight: 700, cursor: file && !uploading ? "pointer" : "not-allowed", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
-            >
-              {uploading && <Loader2 size={15} style={{ animation: "sentinel-spin 1s linear infinite" }} />}
-              {uploading ? "Uploading..." : "Run analysis"}
-            </button>
 
-            <div style={{ marginTop: 32, paddingTop: 24, borderTop: "1px solid #E3E7EC" }}>
-              <p style={{ fontSize: 12.5, color: "#9AA1AC", marginBottom: 10 }}>
-                Already have a run in progress, paused, or completed? Load it directly — no re-upload, no reprocessing.
-              </p>
-              <div style={{ display: "flex", gap: 8 }}>
-                <input
-                  type="text"
-                  value={resumeExistingId}
-                  onChange={(e) => setResumeExistingId(e.target.value)}
-                  placeholder="run-xxxxxxxxxxxx"
-                  style={{ flex: 1, padding: "9px 12px", borderRadius: 6, border: "1px solid #D8DCE2", fontSize: 13, fontFamily: "monospace" }}
-                />
-                <button
-                  onClick={loadExistingRun}
-                  disabled={!resumeExistingId.trim()}
-                  style={{ padding: "9px 16px", borderRadius: 6, border: "1px solid #D8DCE2", background: "#fff", color: "#14213D", fontSize: 13, fontWeight: 600, cursor: resumeExistingId.trim() ? "pointer" : "not-allowed" }}
-                >
-                  Load
+            {mode === "live" ? (
+              <>
+                <Dropzone file={file} onFile={setFile} />
+                <button className="btn btn--primary btn--wide" disabled={!file || busy} onClick={start}>
+                  {busy ? <LoaderCircle size={16} className="spin" /> : null}
+                  {busy ? "Uploading…" : "Run compliance review"}
                 </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {runId && (runStatus === "PENDING" || runStatus === "RUNNING") && (
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-              <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Processing</h1>
-              <Mono style={{ fontSize: 12, color: "#9AA1AC" }}>{runId}</Mono>
-            </div>
-            <p style={{ fontSize: 13, color: "#5B6472", marginBottom: 32 }}>
-              Live pipeline progress — updates as each stage completes. Document parsing can take
-              several minutes on large or table-heavy protocols.
-            </p>
-            <PipelineLedger stageEvents={stageEvents} status={runStatus} />
-          </div>
-        )}
-
-        {runId && runStatus === "FAILED" && (
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
-              <XCircle size={20} color="#B3261E" />
-              <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0, color: "#B3261E" }}>Analysis failed</h1>
-            </div>
-            <div style={{ background: "#fff", border: "1px solid #E3E7EC", borderRadius: 6, padding: 16, marginBottom: 20 }}>
-              <Mono style={{ fontSize: 12, color: "#5B6472", whiteSpace: "pre-wrap" }}>{failDetail || "No detail available."}</Mono>
-            </div>
-            <PipelineLedger stageEvents={stageEvents} status={runStatus} />
-          </div>
-        )}
-
-        {runId && runStatus === "PAUSED" && pausedData && (
-          <div>
-            <div style={{ marginBottom: 28 }}>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginBottom: 4 }}>
-                <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>{pausedData.trial_identifier}</h1>
-                <span style={{ fontSize: 12.5, color: "#9AA1AC" }}>Jurisdiction: {pausedData.jurisdiction}</span>
-              </div>
-              <p style={{ fontSize: 13, color: "#5B6472", margin: 0 }}>
-                {pausedData.flags?.length || 0} item{pausedData.flags?.length === 1 ? "" : "s"} awaiting your review.
-              </p>
-            </div>
-            {/* Was missing entirely on this screen — a reviewer had no way
-                to see stages 1-11 completed before this pause point, since
-                PipelineLedger was only rendered during RUNNING/FAILED/
-                COMPLETED, not PAUSED. Confirmed via real testing: the
-                ledger visibly vanished the instant a run paused. */}
-            <div style={{ marginBottom: 28 }}>
-              <PipelineLedger stageEvents={stageEvents} status="PAUSED" />
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 14, marginBottom: 28 }}>
-              {pausedData.flags?.map((flag) => (
-                <FlagCard
-                  key={flag.flag_id} flag={flag}
-                  decision={decisions[flag.flag_id]} comment={comments[flag.flag_id]}
-                  onDecision={(id, d) => setDecisions((prev) => ({ ...prev, [id]: d }))}
-                  onComment={(id, c) => setComments((prev) => ({ ...prev, [id]: c }))}
-                />
-              ))}
-            </div>
-            <button
-              onClick={submitReview}
-              disabled={!allDecided || submitting}
-              style={{ width: "100%", padding: "13px", borderRadius: 6, border: "none", background: allDecided ? "#14213D" : "#E3E7EC", color: allDecided ? "#fff" : "#9AA1AC", fontSize: 14, fontWeight: 700, cursor: allDecided ? "pointer" : "not-allowed", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
-            >
-              {submitting ? <Loader2 size={15} style={{ animation: "sentinel-spin 1s linear infinite" }} /> : <ChevronRight size={15} />}
-              {allDecided ? "Submit review & resume" : `Decide on all ${pausedData.flags?.length} item(s) to continue`}
-            </button>
-          </div>
-        )}
-
-        {runId && runStatus === "COMPLETED" && report && (
-          <div>
-            <div style={{ marginBottom: 28 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                <CheckCircle2 size={18} color="#1B7A4A" />
-                <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>{report.trial_identifier}</h1>
-              </div>
-              <p style={{ fontSize: 13, color: "#5B6472", margin: 0 }}>{report.sponsor} · Phase {report.phase} · {report.jurisdiction}</p>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12, marginBottom: 28 }}>
-              {[
-                { label: "RULE CHECKS", value: `${report.rule_engine_summary?.checks_passed}/${report.rule_engine_summary?.checks_run}`, sub: "passed" },
-                { label: "COMPLIANCE", value: report.agent_2_summary?.flags_raised, sub: "findings raised" },
-                { label: "CONTRADICTIONS", value: (report.contradiction_summary?.early_check_findings || 0) + (report.contradiction_summary?.deep_check_findings || 0), sub: "unresolved" },
-              ].map((stat) => (
-                <div key={stat.label} style={{ background: "#fff", border: "1px solid #E3E7EC", borderRadius: 6, padding: "14px 16px" }}>
-                  <div style={{ fontSize: 10, color: "#9AA1AC", fontWeight: 700, letterSpacing: "0.05em", marginBottom: 6 }}>{stat.label}</div>
-                  <div style={{ fontSize: 22, fontWeight: 700 }}>{stat.value}</div>
-                  <div style={{ fontSize: 11, color: "#9AA1AC" }}>{stat.sub}</div>
+                {engine.state === "offline" && (
+                  <p className="hint">
+                    The engine isn't responding.{" "}
+                    <button className="link" onClick={() => switchMode("replay")}>Switch to the recorded run</button> to demonstrate the workflow.
+                  </p>
+                )}
+                <div className="reopen">
+                  <label htmlFor="runid">Open an earlier run</label>
+                  <div className="reopen__row">
+                    <input id="runid" className="num" placeholder="run-xxxxxxxxxxxx" value={existingId} onChange={(e) => setExistingId(e.target.value)} onKeyDown={(e) => e.key === "Enter" && openExisting()} />
+                    <button className="btn" disabled={!existingId.trim() || busy} onClick={openExisting}>
+                      <History size={15} /> Open
+                    </button>
+                  </div>
                 </div>
-              ))}
-            </div>
-            <details style={{ marginBottom: 24 }}>
-              <summary style={{ fontSize: 12, color: "#0B7285", cursor: "pointer", fontWeight: 600 }}>View full pipeline trace</summary>
-              <div style={{ marginTop: 16 }}>
-                <PipelineLedger stageEvents={stageEvents} status="COMPLETED" />
+              </>
+            ) : (
+              <div className="replay-card">
+                <p>
+                  <strong>{engine.label || "Recorded run"}</strong>
+                  <br />
+                  Replays a real pipeline run end to end: the recorded finding, citation, scores and checks are unchanged. Your
+                  decisions at the review step are applied live.
+                </p>
+                <button className="btn btn--primary" disabled={busy} onClick={start}>Play recorded run</button>
               </div>
-            </details>
-            <h2 style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.05em", color: "#9AA1AC", marginBottom: 12 }}>FINDINGS</h2>
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {report.flags?.map((flag) => <FlagCard key={flag.flag_id} flag={flag} readOnly />)}
+            )}
+          </section>
+        )}
+
+        {(status === "RUNNING" || status === "PENDING") && (
+          <section>
+            <RunHeading title="Reviewing protocol" runId={runId} />
+            <Tracker stageEvents={stageEvents} status={status} elapsed={mode === "live" ? elapsed : null} />
+          </section>
+        )}
+
+        {status === "FAILED" && (
+          <section>
+            <RunHeading title="The review stopped" runId={runId} />
+            <div className="failbox">
+              <p>{failDetail}</p>
+              <p className="hint">Stages completed before the stop are shown below. Nothing has been marked as reviewed.</p>
             </div>
-          </div>
+            <Tracker stageEvents={stageEvents} status={status} elapsed={elapsed} compact />
+            <button className="btn" onClick={reset}><RotateCcw size={15} /> Start over</button>
+          </section>
+        )}
+
+        {(status === "PAUSED" || status === "COMPLETED") && subject && (
+          <section className="result">
+            <div className="result__head">
+              <div>
+                <h1 className="result__trial">{subject.trial_identifier || "Untitled protocol"}</h1>
+                <p className="result__facts">
+                  {[report?.sponsor, report?.phase, subject.jurisdiction && `Jurisdiction: ${subject.jurisdiction}`].filter(Boolean).join("  ·  ")}
+                </p>
+              </div>
+              <div className="result__actions">
+                {status === "COMPLETED" && (
+                  <>
+                    <button className="btn" onClick={() => window.print()}><Printer size={15} /> Print or save PDF</button>
+                    <button className="btn" onClick={() => downloadJson({ review: review || null, report, meta: { source: "export", label: `${report.trial_identifier} · exported ${new Date().toLocaleString()}` } }, `sentinel-${runId}.json`)}>
+                      <Download size={15} /> Export run
+                    </button>
+                  </>
+                )}
+                <button className="btn btn--quiet" onClick={reset}><RotateCcw size={15} /> New review</button>
+              </div>
+            </div>
+
+            {summary.warnings.length > 0 && (
+              <div className="alert alert--warn" role="alert">
+                <TriangleAlert size={16} />
+                <div>
+                  <strong>Some checks could not complete.</strong> Treat the results below as incomplete, not clean.
+                  <ul>{summary.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+                </div>
+              </div>
+            )}
+
+            {/* Replay timing is animation, not a measurement — never show it as one. */}
+            <SummaryBand summary={summary} elapsed={startedAt && mode === "live" ? elapsed : null} isReplay={mode === "replay"} baselineHours={baselineHours} onBaseline={setBaselineHours} />
+
+            <div className="result__body">
+              <div className="result__main">
+                <h2 className="section-title">
+                  {status === "PAUSED" ? "Review the findings" : "Reviewed findings"}
+                </h2>
+                <GapViewer
+                  flags={status === "COMPLETED" ? report.flags : flags}
+                  decisions={decisions}
+                  comments={comments}
+                  onDecide={(id, d) => setDecisions((p) => ({ ...p, [id]: d }))}
+                  onComment={(id, c) => setComments((p) => ({ ...p, [id]: c }))}
+                  readOnly={status === "COMPLETED"}
+                />
+
+                {subject.contradictions?.length > 0 && (
+                  <>
+                    <h2 className="section-title">Internal contradictions</h2>
+                    <ul className="contradictions">
+                      {subject.contradictions.map((c, i) => (
+                        <li key={i}>
+                          <span className={`tag tag--${c.severity}`}>{c.contradiction_type || c.check_stage}</span>
+                          <p>{c.description}</p>
+                          {c.section_refs?.length > 0 && <span className="finding__meta">Sections {c.section_refs.join(", ")}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+
+                {status === "PAUSED" && (
+                  <div className="signoff">
+                    <p>
+                      {flags.length === 0
+                        ? "No findings were raised. Your sign-off records that a person reviewed this run."
+                        : undecided
+                          ? `${undecided} of ${flags.length} finding${flags.length === 1 ? "" : "s"} still ${undecided === 1 ? "needs" : "need"} a decision.`
+                          : "All findings decided. Signing off records your decisions and issues the report."}
+                    </p>
+                    <button className="btn btn--primary" disabled={busy || undecided > 0} onClick={signOff}>
+                      {busy ? <LoaderCircle size={16} className="spin" /> : null}
+                      Sign off and issue report
+                    </button>
+                  </div>
+                )}
+                {status === "COMPLETED" && report?.generated_at && (
+                  <p className="issued">Report issued {new Date(report.generated_at).toLocaleString()} · run <span className="num">{runId}</span></p>
+                )}
+              </div>
+
+              <aside className="result__side">
+                <h2 className="section-title">Audit trail</h2>
+                <Tracker stageEvents={stageEvents} status={status} compact />
+              </aside>
+            </div>
+          </section>
         )}
       </main>
+    </div>
+  );
+}
+
+function RunHeading({ title, runId }) {
+  return (
+    <div className="runhead">
+      <h1>{title}</h1>
+      {runId && <span className="num runhead__id">{runId}</span>}
+    </div>
+  );
+}
+
+function Dropzone({ file, onFile }) {
+  const [over, setOver] = useState(false);
+  const input = useRef(null);
+  return (
+    <div
+      className={`drop ${over ? "drop--over" : ""} ${file ? "drop--has" : ""}`}
+      role="button"
+      tabIndex={0}
+      onClick={() => input.current?.click()}
+      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && input.current?.click()}
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files?.[0]; if (f) onFile(f); }}
+    >
+      <input ref={input} type="file" accept="application/pdf,.pdf" hidden onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
+      {file ? (
+        <span className="drop__file"><FileText size={18} /> {file.name}</span>
+      ) : (
+        <span className="drop__empty"><Upload size={18} /> Drop a protocol PDF here, or choose a file</span>
+      )}
     </div>
   );
 }
