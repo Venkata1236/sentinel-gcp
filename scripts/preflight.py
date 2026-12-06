@@ -58,13 +58,15 @@ def check_pinecone():
     try:
         from pinecone import Pinecone
         stats = Pinecone(api_key=settings.PINECONE_API_KEY).Index(settings.PINECONE_INDEX_NAME).describe_index_stats()
-        total = getattr(stats, "total_vector_count", None)
-        if total is None and isinstance(stats, dict):
-            total = stats.get("total_vector_count")
+        namespaces = getattr(stats, "namespaces", None) or {}
+        ns = namespaces.get(settings.PINECONE_NAMESPACE)
+        total = (getattr(ns, "vector_count", None) or (ns.get("vector_count") if isinstance(ns, dict) else 0)) if ns else 0
+        others = ", ".join(f"{k}={getattr(v, 'vector_count', '?')}" for k, v in namespaces.items() if k != settings.PINECONE_NAMESPACE)
         ok = bool(total)
         record("Pinecone index", ok,
-               f"{settings.PINECONE_INDEX_NAME}: {total} vectors" if ok else
-               f"{settings.PINECONE_INDEX_NAME} is EMPTY — re-run the ingestion/ pipeline")
+               f"{settings.PINECONE_INDEX_NAME} / namespace '{settings.PINECONE_NAMESPACE}': {total} vectors"
+               + (f" (other namespaces: {others})" if others else "") if ok else
+               f"namespace '{settings.PINECONE_NAMESPACE}' is EMPTY — check PINECONE_NAMESPACE or re-run ingestion")
     except Exception as e:  # deleted/archived index, bad key
         record("Pinecone index", False,
                f"{type(e).__name__}: {str(e)[:160]} — check the Pinecone console (free indexes can be archived when idle)")
