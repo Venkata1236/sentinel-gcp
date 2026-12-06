@@ -202,7 +202,7 @@ def compliance_check(state: GraphState) -> GraphState:
     for attempt in range(1, MAX_REFUSAL_RETRIES + 2):
         response = create_message(
             client=client,
-            max_tokens=4096,
+            max_tokens=8192,  # was 4096; billed only if used — headroom against truncated JSON
             system=system_prompt,
             messages=[{"role": "user", "content": context}],
         )
@@ -215,12 +215,27 @@ def compliance_check(state: GraphState) -> GraphState:
     if not has_text(response):
         logger.warning(f"compliance_check: refusal persisted after {MAX_REFUSAL_RETRIES + 1} attempts")
         state["agent_2_flags"] = []
+        # Previously returned here with NO warning — a refused check looked
+        # identical to "reviewed, nothing found". Same fix contradiction_check got.
+        _add_warning(state, "could not complete — Claude refused every attempt. "
+                            "Compliance analysis was skipped, not passed.")
         return state
 
     raw_text = response_text(response)
+    if getattr(response, "stop_reason", None) == "max_tokens":
+        logger.warning("compliance_check: response hit max_tokens — output is truncated")
     parsed = parse_claude_json(raw_text, "compliance_check")
-    if parsed is None:
-        parsed = {}
+    if not isinstance(parsed, dict):
+        # Previously `parsed = {}` — an unreadable or truncated reply was
+        # silently reported as "0 finding(s), 0 note(s)", i.e. a clean
+        # protocol. Now it is recorded as a check that did not complete.
+        reason = ("the response was cut off at the token limit"
+                  if getattr(response, "stop_reason", None) == "max_tokens"
+                  else "the response was not readable JSON")
+        state["agent_2_flags"] = []
+        _add_warning(state, f"could not complete — {reason}. "
+                            "Compliance analysis was skipped, not passed.")
+        return state
 
     valid_chunk_ids = {c["chunk_id"] for c in deduped_chunks}
     flags = []
@@ -268,6 +283,12 @@ def compliance_check(state: GraphState) -> GraphState:
         f"{sum(1 for f in flags if f.insufficient_evidence)} insufficient-evidence note(s))"
     )
     return state
+
+
+def _add_warning(state: GraphState, message: str) -> None:
+    """Prefixed with the node name so stage_summaries.py can tell THIS
+    node's warnings apart from other nodes' (see its _own_warnings)."""
+    state["analysis_warnings"] = state.get("analysis_warnings", []) + [f"compliance_check: {message}"]
 
 
 def _build_flag(raw, valid_chunk_ids, extraction, deduped_chunks, insufficient: bool) -> ComplianceFlag | None:
