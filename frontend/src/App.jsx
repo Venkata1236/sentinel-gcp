@@ -5,6 +5,7 @@ import { downloadJson, summarize } from "./lib.js";
 import Tracker from "./components/Tracker.jsx";
 import SummaryBand from "./components/SummaryBand.jsx";
 import GapViewer from "./components/GapViewer.jsx";
+import RequirementsChecklist from "./components/RequirementsChecklist.jsx";
 
 // status: null (start) | PENDING | RUNNING | PAUSED | COMPLETED | FAILED
 export default function App() {
@@ -290,6 +291,8 @@ export default function App() {
                   onComment={(id, c) => setComments((p) => ({ ...p, [id]: c }))}
                   readOnly={status === "COMPLETED"}
                 />
+
+                <RequirementsChecklist coverage={summary.coverage} />
 
                 {subject.contradictions?.length > 0 && (
                   <>
