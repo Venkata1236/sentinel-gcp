@@ -111,8 +111,15 @@ def contradiction_check(state: GraphState) -> GraphState:
         return state
     raw_text = response_text(response)
     raw_findings = parse_claude_json(raw_text, "contradiction_check")
-    if raw_findings is None:
-        raw_findings = []
+    if not isinstance(raw_findings, list):
+        # Previously `raw_findings = []` — an unreadable reply looked like
+        # "0 inconsistencies found". Recorded as an incomplete check instead.
+        state["early_contradiction_findings"] = []
+        state["analysis_warnings"] = state.get("analysis_warnings", []) + [
+            "contradiction_check: could not complete — the response was not readable JSON. "
+            "Early self-consistency check was skipped, not passed."
+        ]
+        return state
 
     findings = [
         ContradictionFinding(
