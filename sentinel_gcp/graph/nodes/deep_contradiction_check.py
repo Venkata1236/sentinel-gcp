@@ -174,7 +174,10 @@ def deep_contradiction_check(state: GraphState) -> GraphState:
 
     response = create_message(
         client=client,
-        max_tokens=2048,
+        # Was 2048 — confirmed via real testing (ARCT-165-01, 2026-12-06): the
+        # model found contradictions but the JSON was cut off mid-array, and
+        # the run reported "0 unresolved". Billed only if used.
+        max_tokens=8192,
         system=SHARED_DOCUMENT_SYSTEM_PROMPT,
         messages=[{
             "role": "user",
@@ -207,11 +210,21 @@ def deep_contradiction_check(state: GraphState) -> GraphState:
     if not has_text(response):
         logger.warning(f"deep_contradiction_check: Claude returned empty content, stop_reason={response.stop_reason}")
         state["deep_contradiction_findings"] = []
+        _add_warning(state, "could not complete — Claude returned no answer. "
+                            "Deep contradiction check was skipped, not passed.")
         return state
     raw_text = response_text(response)
     raw_findings = parse_claude_json(raw_text, "deep_contradiction_check")
-    if raw_findings is None:
-        raw_findings = []
+    if not isinstance(raw_findings, list):
+        # Previously `raw_findings = []` — a truncated/unreadable reply was
+        # reported as "0 unresolved contradiction(s)", discarding real findings.
+        reason = ("the response was cut off at the token limit"
+                  if getattr(response, "stop_reason", None) == "max_tokens"
+                  else "the response was not readable JSON")
+        state["deep_contradiction_findings"] = []
+        _add_warning(state, f"could not complete — {reason}. "
+                            "Deep contradiction check was skipped, not passed.")
+        return state
 
     _SEVERITY_BY_TYPE = {"hard": "high", "possible": "medium", "editorial": "low"}
 
@@ -282,3 +295,7 @@ def _build_findings_block(rule_results, agent_2_flags) -> str:
         f"RULE ENGINE FINDINGS:\n{rule_findings_text}\n\n"
         f"AGENT 2 COMPLIANCE FINDINGS:\n{agent_2_findings_text}"
     )
+
+
+def _add_warning(state: GraphState, message: str) -> None:
+    state["analysis_warnings"] = state.get("analysis_warnings", []) + [f"deep_contradiction_check: {message}"]
