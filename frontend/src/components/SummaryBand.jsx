@@ -39,11 +39,22 @@ export default function SummaryBand({ summary, elapsed, isReplay, baselineHours,
         <dd className="band__sub">passed, run without AI</dd>
       </div>
 
-      <div className="band__item">
-        <dt>Findings with a regulatory citation</dt>
-        <dd className="band__value num">{summary.citations}</dd>
-        <dd className="band__sub">{summary.frameworks.length ? summary.frameworks.join(", ") : "no framework cited"}</dd>
-      </div>
+      {summary.coverage ? (
+        <div className="band__item">
+          <dt>Regulatory requirements checked</dt>
+          <dd className="band__value num">{summary.coverage.requirements_checked}</dd>
+          <dd className="band__sub">
+            {summary.coverage.satisfied} satisfied, {summary.coverage.gap} gap, {summary.coverage.unclear} to verify
+            {summary.coverage.not_assessed ? <span className="band__warn">, {summary.coverage.not_assessed} not assessed</span> : null}
+          </dd>
+        </div>
+      ) : (
+        <div className="band__item">
+          <dt>Findings with a regulatory citation</dt>
+          <dd className="band__value num">{summary.citations}</dd>
+          <dd className="band__sub">{summary.frameworks.length ? summary.frameworks.join(", ") : "no framework cited"}</dd>
+        </div>
+      )}
 
       <div className="band__item">
         <dt>Highest open risk</dt>
