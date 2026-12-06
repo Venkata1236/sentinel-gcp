@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 # queries rather than guessed from topic shape alone.
 _TOPIC_TOP_K = {
     "sae_reporting": 5,
+    "sponsor_safety_reporting": 3,
     "eligibility": 4,
     "protocol_amendments": 3,
     "endpoints": 2,
@@ -85,13 +86,23 @@ def retrieve(state: GraphState) -> GraphState:
 
     store = _get_vector_store()
     all_chunks = []
+    # CROSS-TOPIC DE-DUPLICATION — confirmed via real testing (ARCT-165-01,
+    # 2026-12-06): the generic topic queries all landed on the same few ICH
+    # passages, so 14 retrieved chunks contained 9 duplicates and
+    # compliance_check (which de-duplicates) reasoned over only 5 unique
+    # passages. Each topic now skips passages an earlier topic already took
+    # and backfills from its own overfetched candidates, so every slot is a
+    # distinct passage.
+    seen_ids: set[str] = set()
 
     topic_queries = _build_topic_queries(extraction)
     for topic, query_text in topic_queries.items():
         if query_text is None:
             continue  # nothing extracted for this topic — skip the query, don't waste a call
         top_k = _TOPIC_TOP_K.get(topic, _DEFAULT_TOP_K)
-        overfetch_k = top_k * _OVERFETCH_MULTIPLIER
+        # Widen by the passages earlier topics already took, so heavy overlap
+        # between topics can't exhaust this topic's candidate pool.
+        overfetch_k = top_k * _OVERFETCH_MULTIPLIER + len(seen_ids)
         candidates = store.query(query_text, jurisdiction_filter=jurisdiction, top_k=overfetch_k)
 
         reranked = sorted(
@@ -101,10 +112,17 @@ def retrieve(state: GraphState) -> GraphState:
                 + _RERANK_KEYWORD_WEIGHT * _keyword_overlap_score(query_text, c.text)
             ),
             reverse=True,
-        )[:top_k]
+        )
 
+        taken = 0
         for chunk in reranked:
+            if taken >= top_k:
+                break
+            if chunk.chunk_id in seen_ids:
+                continue
+            seen_ids.add(chunk.chunk_id)
             all_chunks.append({"topic": topic, **chunk.model_dump()})
+            taken += 1
 
     state["retrieved_chunks"] = all_chunks
     per_topic_counts = {}
@@ -131,6 +149,20 @@ def _build_topic_queries(extraction) -> dict[str, str | None]:
         "eligibility": (
             "eligibility criteria requirements for clinical trial protocols"
             if extraction.inclusion_criteria or extraction.exclusion_criteria
+            else None
+        ),
+        # Sponsor -> regulatory-authority expedited safety reporting is a
+        # DIFFERENT obligation from the investigator -> sponsor timeline the
+        # protocol usually states (see compliance_check's REPORTING-
+        # RELATIONSHIP CHECK). Without its own query, the passage that backs
+        # the known OEV-125 finding (EU CTR 536/2014 Art. 42(2): 7/15-day
+        # SUSAR reporting) was only retrieved when the generic SAE query
+        # happened to surface it.
+        "sponsor_safety_reporting": (
+            "sponsor reporting of suspected unexpected serious adverse reactions (SUSARs) "
+            "to the regulatory authority: expedited reporting timelines, fatal or "
+            "life-threatening within 7 days, others within 15 days"
+            if extraction.sae_reporting_timeline and extraction.sae_reporting_timeline.value
             else None
         ),
         "protocol_amendments": "protocol amendment procedure requirements",
